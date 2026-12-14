@@ -51,10 +51,16 @@ npm install
 ```
 
 ### Run Examples
+The examples are written in TypeScript and run directly with [tsx](https://tsx.is), no build step:
 ```bash
-node intro/intro.js
-node simple-agent/simple-agent.js
-node react-agent/react-agent.js
+npx tsx examples/01_intro/intro.ts
+npx tsx examples/07_simple-agent/simple-agent.ts
+npx tsx examples/09_react-agent/react-agent.ts
+```
+
+### Type-check
+```bash
+npm run typecheck
 ```
 
 ## Learning Path
@@ -62,7 +68,7 @@ node react-agent/react-agent.js
 Follow these examples in order to build understanding progressively:
 
 ### 1. **Introduction** - Basic LLM Interaction
-`intro/` | [Code](examples/01_intro/intro.js) | [Code Explanation](examples/01_intro/CODE.md) | [Concepts](examples/01_intro/CONCEPT.md)
+`intro/` | [Code](examples/01_intro/intro.ts) | [Code Explanation](examples/01_intro/CODE.md) | [Concepts](examples/01_intro/CONCEPT.md)
 
 **What you'll learn:**
 - Loading and running a local LLM
@@ -73,7 +79,7 @@ Follow these examples in order to build understanding progressively:
 ---
 
 ### 2. (Optional) **OpenAI Intro** - Using Proprietary Models
-`openai-intro/` | [Code](examples/02_openai-intro/openai-intro.js) | [Code Explanation](examples/02_openai-intro/CODE.md) | [Concepts](examples/02_openai-intro/CONCEPT.md)
+`openai-intro/` | [Code](examples/02_openai-intro/openai-intro.ts) | [Code Explanation](examples/02_openai-intro/CODE.md) | [Concepts](examples/02_openai-intro/CONCEPT.md)
 
 **What you'll learn:**
 - How to call hosted LLMs (like GPT-4)
@@ -85,7 +91,7 @@ Follow these examples in order to build understanding progressively:
 ---
 
 ### 3. **Translation** - System Prompts & Specialization
-`translation/` | [Code](examples/03_translation/translation.js) | [Code Explanation](examples/03_translation/CODE.md) | [Concepts](examples/03_translation/CONCEPT.md)
+`translation/` | [Code](examples/03_translation/translation.ts) | [Code Explanation](examples/03_translation/CODE.md) | [Concepts](examples/03_translation/CONCEPT.md)
 
 **What you'll learn:**
 - Using system prompts to specialize agents
@@ -98,7 +104,7 @@ Follow these examples in order to build understanding progressively:
 ---
 
 ### 4. **Think** - Reasoning & Problem Solving
-`think/` | [Code](examples/04_think/think.js) | [Code Explanation](examples/04_think/CODE.md) | [Concepts](examples/04_think/CONCEPT.md)
+`think/` | [Code](examples/04_think/think.ts) | [Code Explanation](examples/04_think/CODE.md) | [Concepts](examples/04_think/CONCEPT.md)
 
 **What you'll learn:**
 - Configuring LLMs for logical reasoning
@@ -111,7 +117,7 @@ Follow these examples in order to build understanding progressively:
 ---
 
 ### 5. **Batch** - Parallel Processing
-`batch/` | [Code](examples/05_batch/batch.js) | [Code Explanation](examples/05_batch/CODE.md) | [Concepts](examples/05_batch/CONCEPT.md)
+`batch/` | [Code](examples/05_batch/batch.ts) | [Code Explanation](examples/05_batch/CODE.md) | [Concepts](examples/05_batch/CONCEPT.md)
 
 **What you'll learn:**
 - Processing multiple requests concurrently
@@ -124,7 +130,7 @@ Follow these examples in order to build understanding progressively:
 ---
 
 ### 6. **Coding** - Streaming & Response Control
-`coding/` | [Code](examples/06_coding/coding.js) | [Code Explanation](examples/06_coding/CODE.md) | [Concepts](examples/06_coding/CONCEPT.md)
+`coding/` | [Code](examples/06_coding/coding.ts) | [Code Explanation](examples/06_coding/CODE.md) | [Concepts](examples/06_coding/CONCEPT.md)
 
 **What you'll learn:**
 - Real-time streaming responses
@@ -137,7 +143,7 @@ Follow these examples in order to build understanding progressively:
 ---
 
 ### 7. **Simple Agent** - Function Calling (Tools)
-`simple-agent/` | [Code](examples/07_simple-agent/simple-agent.js) | [Code Explanation](examples/07_simple-agent/CODE.md) | [Concepts](examples/07_simple-agent/CONCEPT.md)
+`simple-agent/` | [Code](examples/07_simple-agent/simple-agent.ts) | [Code Explanation](examples/07_simple-agent/CODE.md) | [Concepts](examples/07_simple-agent/CONCEPT.md)
 
 **What you'll learn:**
 - Function calling / tool use fundamentals
@@ -152,7 +158,7 @@ Follow these examples in order to build understanding progressively:
 ---
 
 ### 8. **Simple Agent with Memory** - Persistent State
-`simple-agent-with-memory/` | [Code](examples/08_simple-agent-with-memory/simple-agent-with-memory.js) | [Code Explanation](examples/08_simple-agent-with-memory/CODE.md) | [Concepts](examples/08_simple-agent-with-memory/CONCEPT.md)
+`simple-agent-with-memory/` | [Code](examples/08_simple-agent-with-memory/simple-agent-with-memory.ts) | [Code Explanation](examples/08_simple-agent-with-memory/CODE.md) | [Concepts](examples/08_simple-agent-with-memory/CONCEPT.md)
 
 **What you'll learn:**
 - Persisting information across sessions
@@ -165,7 +171,7 @@ Follow these examples in order to build understanding progressively:
 ---
 
 ### 9. **ReAct Agent** - Reasoning + Acting
-`react-agent/` | [Code](examples/09_react-agent/react-agent.js) | [Code Explanation](examples/09_react-agent/CODE.md) | [Concepts](examples/09_react-agent/CONCEPT.md)
+`react-agent/` | [Code](examples/09_react-agent/react-agent.ts) | [Code Explanation](examples/09_react-agent/CODE.md) | [Concepts](examples/09_react-agent/CONCEPT.md)
 
 **What you'll learn:**
 - ReAct pattern (Reason → Act → Observe)
@@ -180,7 +186,7 @@ Follow these examples in order to build understanding progressively:
 ---
 
 ### 10. **AoT Agent** - Atom of Thought Planning
-`aot-agent/` | [Code](examples/10_aot-agent/aot-agent.js) | [Code Explanation](examples/10_aot-agent/CODE.md) | [Concepts](examples/10_aot-agent/CONCEPT.md)
+`aot-agent/` | [Code](examples/10_aot-agent/aot-agent.ts) | [Code Explanation](examples/10_aot-agent/CODE.md) | [Concepts](examples/10_aot-agent/CONCEPT.md)
 
 **What you'll learn:**
 - Atom of Thought methodology
@@ -194,7 +200,7 @@ Follow these examples in order to build understanding progressively:
 ---
 
 ### 11. **Error Handling** - Resilience for LLM + Tools
-`error-handling/` | [Code](examples/11_error-handling/error-handling.js) | [Code Explanation](examples/11_error-handling/CODE.md) | [Concepts](examples/11_error-handling/CONCEPT.md)
+`error-handling/` | [Code](examples/11_error-handling/error-handling.ts) | [Code Explanation](examples/11_error-handling/CODE.md) | [Concepts](examples/11_error-handling/CONCEPT.md)
 
 **What you'll learn:**
 - Typed error taxonomy (validation, LLM, tools, workflow) with stable codes
@@ -207,7 +213,7 @@ Follow these examples in order to build understanding progressively:
 ---
 
 ### 12. **Tree of Thought** - Search over reasoning branches
-`tree-of-thought/` | [Code](examples/12_tree-of-thought/tree-of-thought.js) | [Code Explanation](examples/12_tree-of-thought/CODE.md) | [Concepts](examples/12_tree-of-thought/CONCEPT.md)
+`tree-of-thought/` | [Code](examples/12_tree-of-thought/tree-of-thought.ts) | [Code Explanation](examples/12_tree-of-thought/CODE.md) | [Concepts](examples/12_tree-of-thought/CONCEPT.md)
 
 **What you'll learn:**
 - Generating multiple candidate next actions from the same partial plan
@@ -220,7 +226,7 @@ Follow these examples in order to build understanding progressively:
 ---
 
 ### 13. **Graph of Thought** - DAG merge for multi-source outputs
-`graph-of-thought/` | [Code](examples/13_graph-of-thought/graph-of-thought.js) | [Code Explanation](examples/13_graph-of-thought/CODE.md) | [Concepts](examples/13_graph-of-thought/CONCEPT.md)
+`graph-of-thought/` | [Code](examples/13_graph-of-thought/graph-of-thought.ts) | [Code Explanation](examples/13_graph-of-thought/CODE.md) | [Concepts](examples/13_graph-of-thought/CONCEPT.md)
 
 **What you'll learn:**
 - Modeling reasoning as a DAG: parallel source extracts → merge rules → final draft
@@ -237,7 +243,7 @@ Follow these examples in order to build understanding progressively:
 ---
 
 ### 14. **Chain of Thought** - Auditable stepwise decisioning
-`chain-of-thought/` | [Code](examples/14_chain-of-thought/chain-of-thought.js) | [Code Explanation](examples/14_chain-of-thought/CODE.md) | [Concepts](examples/14_chain-of-thought/CONCEPT.md)
+`chain-of-thought/` | [Code](examples/14_chain-of-thought/chain-of-thought.ts) | [Code Explanation](examples/14_chain-of-thought/CODE.md) | [Concepts](examples/14_chain-of-thought/CONCEPT.md)
 
 **What you'll learn:**
 - Splitting a high-stakes decision into explicit reasoning phases
@@ -250,7 +256,7 @@ Follow these examples in order to build understanding progressively:
 ---
 
 ### 15. **Tool routing (embeddings)** - Narrow the tool catalog per request
-`tool-routing-embeddings/` | [Code](examples/15_tool-routing-embeddings/tool-routing-embeddings.js) | [Code Explanation](examples/15_tool-routing-embeddings/CODE.md) | [Concepts](examples/15_tool-routing-embeddings/CONCEPT.md)
+`tool-routing-embeddings/` | [Code](examples/15_tool-routing-embeddings/tool-routing-embeddings.ts) | [Code Explanation](examples/15_tool-routing-embeddings/CODE.md) | [Concepts](examples/15_tool-routing-embeddings/CONCEPT.md)
 
 **What you'll learn:**
 - Precomputing embeddings for short **exemplar** phrases per tool
@@ -266,7 +272,7 @@ Follow these examples in order to build understanding progressively:
 
 Each example folder contains:
 
-- **`<name>.js`** - The working code example
+- **`<name>.ts`** - The working code example (TypeScript)
 - **`CODE.md`** - Step-by-step code explanation
 - Line-by-line breakdowns
 - What each part does
@@ -331,7 +337,7 @@ User → LLM → Think → Act → Observe
 ## ️ Helper Utilities
 
 ### PromptDebugger
-`helper/prompt-debugger.js`
+`helper/prompt-debugger.ts`
 
 Utility for debugging prompts sent to the LLM. Shows exactly what the model sees, including:
 - System prompts
@@ -339,7 +345,7 @@ Utility for debugging prompts sent to the LLM. Shows exactly what the model sees
 - Conversation history
 - Context state
 
-Usage example in `simple-agent/simple-agent.js`
+Usage example in `examples/07_simple-agent/simple-agent.ts`
 
 ## ️ Project Structure - Fundamentals
 
@@ -348,68 +354,68 @@ ai-agents/
 ├── README.md                          ← You are here
 ├─ examples/
 ├── 01_intro/
-│   ├── intro.js
+│   ├── intro.ts
 │   ├── CODE.md
 │   └── CONCEPT.md
 ├── 02_openai-intro/
-│   ├── openai-intro.js
+│   ├── openai-intro.ts
 │   ├── CODE.md
 │   └── CONCEPT.md
 ├── 03_translation/
-│   ├── translation.js
+│   ├── translation.ts
 │   ├── CODE.md
 │   └── CONCEPT.md
 ├── 04_think/
-│   ├── think.js
+│   ├── think.ts
 │   ├── CODE.md
 │   └── CONCEPT.md
 ├── 05_batch/
-│   ├── batch.js
+│   ├── batch.ts
 │   ├── CODE.md
 │   └── CONCEPT.md
 ├── 06_coding/
-│   ├── coding.js
+│   ├── coding.ts
 │   ├── CODE.md
 │   └── CONCEPT.md
 ├── 07_simple-agent/
-│   ├── simple-agent.js
+│   ├── simple-agent.ts
 │   ├── CODE.md
 │   └── CONCEPT.md
 ├── 08_simple-agent-with-memory/
-│   ├── simple-agent-with-memory.js
-│   ├── memory-manager.js
+│   ├── simple-agent-with-memory.ts
+│   ├── memory-manager.ts
 │   ├── CODE.md
 │   └── CONCEPT.md
 ├── 09_react-agent/
-│   ├── react-agent.js
+│   ├── react-agent.ts
 │   ├── CODE.md
 │   └── CONCEPT.md
 ├── 10_aot-agent/
-│   ├── aot-agent.js
+│   ├── aot-agent.ts
 │   ├── CODE.md
 │   └── CONCEPT.md
 ├── 11_error-handling/
-│   ├── error-handling.js
+│   ├── error-handling.ts
 │   ├── CODE.md
 │   └── CONCEPT.md
 ├── 12_tree-of-thought/
-│   ├── tree-of-thought.js
+│   ├── tree-of-thought.ts
 │   ├── CODE.md
 │   └── CONCEPT.md
 ├── 13_graph-of-thought/
-│   ├── graph-of-thought.js
+│   ├── graph-of-thought.ts
 │   ├── CODE.md
 │   └── CONCEPT.md
 ├── 14_chain-of-thought/
-│   ├── chain-of-thought.js
+│   ├── chain-of-thought.ts
 │   ├── CODE.md
 │   └── CONCEPT.md
 ├── 15_tool-routing-embeddings/
-│   ├── tool-routing-embeddings.js
+│   ├── tool-routing-embeddings.ts
 │   ├── CODE.md
 │   └── CONCEPT.md
 ├── helper/
-│   └── prompt-debugger.js
+│   └── prompt-debugger.ts
 ├── models/                             ← Place your GGUF models here
 └── logs/                               ← Debug outputs
 ```

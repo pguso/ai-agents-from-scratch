@@ -2,19 +2,108 @@
  * Example 14: Chain of Thought (CoT) - Return decision
  *
  * Run:
- *   node examples/14_chain-of-thought/chain-of-thought.js
+ *   npx tsx examples/14_chain-of-thought/chain-of-thought.ts
  */
 
-import { getLlama, LlamaChatSession } from "node-llama-cpp";
+import { getLlama, LlamaChatSession, type GbnfJsonObjectSchema } from "node-llama-cpp";
 import { fileURLToPath } from "url";
 import path from "path";
-import { JsonParser } from "../../helper/json-parser.js";
-import { writeCoTReturnVisualization } from "../../helper/visualization-writers.js";
+import { JsonParser } from "../../helper/json-parser.ts";
+import { writeCoTReturnVisualization } from "../../helper/visualization-writers.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const debug = false;
 
-const RETURN_CASE = {
+type Outcome = "approve" | "reject" | "manual_review";
+
+interface ReturnCase {
+    request_id: string;
+    customer_id: string;
+    product: string;
+    order_date: string;
+    delivery_date: string;
+    request_date: string;
+    claimed_reason: string;
+    claim_timing_days_after_delivery: number;
+    order_value_eur: number;
+    return_count_last_12_months: number;
+    previous_high_value_returns: number;
+    account_age_months: number;
+    payment_method: string;
+    shipping_address_matches_payment: boolean;
+    diagnostic_log_uploaded: boolean;
+    photo_evidence_uploaded: boolean;
+    replacement_requested: boolean;
+}
+
+interface ReturnPolicy {
+    return_window_days: number;
+    max_high_value_returns_12m_before_manual_review: number;
+    mandatory_manual_review_amount_eur: number;
+    allowed_outcomes: Outcome[];
+}
+
+// The JSON each phase's LLM call returns (mirrors the schemas below)
+
+interface FactsResult {
+    extracted_facts: string[];
+    missing_information: string[];
+}
+
+interface RedFlagCheckpoint {
+    check: string;
+    status: "present" | "not_present" | "unclear";
+    evidence: string;
+}
+
+interface RedFlagsResult {
+    checkpoints: RedFlagCheckpoint[];
+    fraud_score: number;
+    fraud_rationale: string;
+}
+
+interface SupportingPoint {
+    point: string;
+    strength: "high" | "medium" | "low";
+    evidence: string;
+}
+
+interface LegitimacyResult {
+    customer_supporting_points: SupportingPoint[];
+    legitimacy_score: number;
+    legitimacy_rationale: string;
+}
+
+interface PolicyCheck {
+    rule: string;
+    status: "pass" | "fail" | "manual_review_trigger";
+    reason: string;
+}
+
+interface PolicyResult {
+    policy_checks: PolicyCheck[];
+    policy_outcome: Outcome;
+}
+
+interface DecisionResult {
+    final_decision: Outcome;
+    confidence: number;
+    decision_reasoning: string;
+    customer_message: string;
+    internal_note: string;
+}
+
+interface ChainOfThoughtResult {
+    returnCase: ReturnCase;
+    policy: ReturnPolicy;
+    facts: FactsResult;
+    redFlags: RedFlagsResult;
+    legitimacy: LegitimacyResult;
+    policyResult: PolicyResult;
+    decision: DecisionResult;
+}
+
+const RETURN_CASE: ReturnCase = {
     request_id: "RET-2026-0414",
     customer_id: "CUST-90871",
     product: "Wireless Noise Cancelling Headphones X2",
@@ -34,7 +123,7 @@ const RETURN_CASE = {
     replacement_requested: true
 };
 
-const RETURN_POLICY = {
+const RETURN_POLICY: ReturnPolicy = {
     return_window_days: 30,
     max_high_value_returns_12m_before_manual_review: 2,
     mandatory_manual_review_amount_eur: 250,
@@ -59,7 +148,7 @@ const factsSchema = {
         }
     },
     required: ["extracted_facts", "missing_information"]
-};
+} satisfies GbnfJsonObjectSchema;
 
 const redFlagsSchema = {
     type: "object",
@@ -81,7 +170,7 @@ const redFlagsSchema = {
         fraud_rationale: { type: "string" }
     },
     required: ["checkpoints", "fraud_score", "fraud_rationale"]
-};
+} satisfies GbnfJsonObjectSchema;
 
 const legitimacySchema = {
     type: "object",
@@ -103,7 +192,7 @@ const legitimacySchema = {
         legitimacy_rationale: { type: "string" }
     },
     required: ["customer_supporting_points", "legitimacy_score", "legitimacy_rationale"]
-};
+} satisfies GbnfJsonObjectSchema;
 
 const policySchema = {
     type: "object",
@@ -127,7 +216,7 @@ const policySchema = {
         }
     },
     required: ["policy_checks", "policy_outcome"]
-};
+} satisfies GbnfJsonObjectSchema;
 
 const decisionSchema = {
     type: "object",
@@ -142,7 +231,7 @@ const decisionSchema = {
         internal_note: { type: "string" }
     },
     required: ["final_decision", "confidence", "decision_reasoning", "customer_message", "internal_note"]
-};
+} satisfies GbnfJsonObjectSchema;
 
 const llama = await getLlama({ debug });
 const model = await llama.loadModel({
@@ -154,7 +243,7 @@ const session = new LlamaChatSession({
     systemPrompt
 });
 
-async function promptJson(schema, userText) {
+async function promptJson<T>(schema: GbnfJsonObjectSchema, userText: string): Promise<T> {
     session.resetChatHistory();
     const grammar = await llama.createGrammarForJsonSchema(schema);
     const raw = await session.prompt(userText, {
@@ -162,11 +251,11 @@ async function promptJson(schema, userText) {
         maxTokens: 1400,
         temperature: 0.2
     });
-    return JsonParser.parse(raw, { debug, expectObject: true, repairAttempts: true });
+    return JsonParser.parse<T>(raw, { debug, expectObject: true, repairAttempts: true });
 }
 
-async function extractFacts(returnCase) {
-    return promptJson(
+async function extractFacts(returnCase: ReturnCase): Promise<FactsResult> {
+    return promptJson<FactsResult>(
         factsSchema,
         `Phase 1 of 5: FACTS ONLY.
 Extract facts from the return request without evaluation, suspicion, or judgment.
@@ -177,14 +266,14 @@ ${JSON.stringify(returnCase, null, 2)}
 
 Return JSON:
 {
-  "extracted_facts": ["fact 1", "fact 2", "fact 3"],
-  "missing_information": ["missing point 1", "missing point 2"]
+  "extracted_facts": ["<field>: <value>, as a short sentence", "..."],
+  "missing_information": ["<what is not known>", "..."]
 }`
     );
 }
 
-async function screenRedFlags(returnCase, facts) {
-    return promptJson(
+async function screenRedFlags(returnCase: ReturnCase, facts: FactsResult): Promise<RedFlagsResult> {
+    return promptJson<RedFlagsResult>(
         redFlagsSchema,
         `Phase 2 of 5: RED FLAG SCREENING.
 Evaluate potential fraud indicators one by one.
@@ -207,16 +296,16 @@ ${JSON.stringify(facts.extracted_facts, null, 2)}
 Return JSON:
 {
   "checkpoints": [
-    { "check": "Frequent recent return behavior", "status": "present", "evidence": "..." }
+    { "check": "Frequent recent return behavior", "status": "<present | not_present | unclear>", "evidence": "..." }
   ],
-  "fraud_score": 6.0,
+  "fraud_score": <0-10, one decimal>,
   "fraud_rationale": "..."
 }`
     );
 }
 
-async function assessLegitimacy(returnCase, facts) {
-    return promptJson(
+async function assessLegitimacy(returnCase: ReturnCase, facts: FactsResult): Promise<LegitimacyResult> {
+    return promptJson<LegitimacyResult>(
         legitimacySchema,
         `Phase 3 of 5: LEGITIMACY VIEW.
 Now build the customer-side case.
@@ -232,16 +321,21 @@ ${JSON.stringify(facts.extracted_facts, null, 2)}
 Return JSON:
 {
   "customer_supporting_points": [
-    { "point": "point text", "strength": "high", "evidence": "..." }
+    { "point": "point text", "strength": "<high | medium | low>", "evidence": "..." }
   ],
-  "legitimacy_score": 7.0,
+  "legitimacy_score": <0-10, one decimal>,
   "legitimacy_rationale": "..."
 }`
     );
 }
 
-async function checkPolicy(returnCase, policy, redFlags, legitimacy) {
-    return promptJson(
+async function checkPolicy(
+    returnCase: ReturnCase,
+    policy: ReturnPolicy,
+    redFlags: RedFlagsResult,
+    legitimacy: LegitimacyResult
+): Promise<PolicyResult> {
+    return promptJson<PolicyResult>(
         policySchema,
         `Phase 4 of 5: POLICY CHECK.
 Apply policy strictly. Do not invent rules.
@@ -259,15 +353,21 @@ Legitimacy score: ${legitimacy.legitimacy_score}
 Return JSON:
 {
   "policy_checks": [
-    { "rule": "Return window <= 30 days", "status": "pass", "reason": "..." }
+    { "rule": "Return window <= 30 days", "status": "<pass | fail | manual_review_trigger>", "reason": "..." }
   ],
-  "policy_outcome": "manual_review"
+  "policy_outcome": "<approve | reject | manual_review>"
 }`
     );
 }
 
-async function makeDecision(returnCase, phase1Facts, redFlags, legitimacy, policyResult) {
-    return promptJson(
+async function makeDecision(
+    returnCase: ReturnCase,
+    phase1Facts: FactsResult,
+    redFlags: RedFlagsResult,
+    legitimacy: LegitimacyResult,
+    policyResult: PolicyResult
+): Promise<DecisionResult> {
+    return promptJson<DecisionResult>(
         decisionSchema,
         `Phase 5 of 5: FINAL DECISION.
 You can decide only now. Use all prior phases.
@@ -290,8 +390,8 @@ ${JSON.stringify(policyResult, null, 2)}
 
 Return JSON:
 {
-  "final_decision": "manual_review",
-  "confidence": 0.79,
+  "final_decision": "<approve | reject | manual_review>",
+  "confidence": <0-1>,
   "decision_reasoning": "...",
   "customer_message": "...",
   "internal_note": "..."
@@ -299,7 +399,10 @@ Return JSON:
     );
 }
 
-async function runChainOfThoughtReturnDecision(returnCase, policy) {
+async function runChainOfThoughtReturnDecision(
+    returnCase: ReturnCase,
+    policy: ReturnPolicy
+): Promise<ChainOfThoughtResult> {
     console.log("\nChain of Thought: Return decision (fraud vs legitimate)");
     console.log(`Case ID: ${returnCase.request_id}`);
     console.log(`Reason: "${returnCase.claimed_reason}"\n`);

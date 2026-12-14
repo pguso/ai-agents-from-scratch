@@ -1,11 +1,11 @@
-# Code explanation: `chain-of-thought.js`
+# Code explanation: `chain-of-thought.ts`
 
 This walkthrough maps each CoT phase to the actual functions in the file.
 
 ## Run
 
 ```bash
-node examples/14_chain-of-thought/chain-of-thought.js
+npx tsx examples/14_chain-of-thought/chain-of-thought.ts
 ```
 
 ---
@@ -17,15 +17,18 @@ At the top of the file:
 - `RETURN_CASE` defines the customer request.
 - `RETURN_POLICY` defines hard business constraints.
 - `factsSchema`, `redFlagsSchema`, `legitimacySchema`, `policySchema`, `decisionSchema` define the JSON contract for each phase.
-- `promptJson(schema, userText)` is the shared utility that:
+- Interfaces such as `ReturnCase`, `ReturnPolicy`, `FactsResult`, `RedFlagsResult`, `LegitimacyResult`, `PolicyResult` and `DecisionResult` describe the input data and the JSON each phase returns.
+- `promptJson<T>(schema, userText)` is the shared utility that:
   - resets chat history,
   - enforces schema grammar,
   - parses and repairs JSON safely.
 
 This gives each phase function a strict output shape.
 
-```js
-const RETURN_CASE = {
+The JSON sample in each phase prompt shows the fields and their allowed values (`"<approve | reject | manual_review>"`, `<0-10, one decimal>`), never a concrete answer. A small model copies concrete sample values - a sample with `"policy_outcome": "manual_review"` and `"fraud_score": 6.0` produces exactly that outcome and score for every case. The grammar already enforces the shape and the enums.
+
+```typescript
+const RETURN_CASE: ReturnCase = {
     request_id: "RET-2026-0414",
     claimed_reason: "Right ear cup has intermittent sound dropouts",
     claim_timing_days_after_delivery: 23,
@@ -33,17 +36,17 @@ const RETURN_CASE = {
     // ...
 };
 
-const RETURN_POLICY = {
+const RETURN_POLICY: ReturnPolicy = {
     return_window_days: 30,
     max_high_value_returns_12m_before_manual_review: 2,
     mandatory_manual_review_amount_eur: 250
 };
 
-async function promptJson(schema, userText) {
+async function promptJson<T>(schema: GbnfJsonObjectSchema, userText: string): Promise<T> {
     session.resetChatHistory();
     const grammar = await llama.createGrammarForJsonSchema(schema);
     const raw = await session.prompt(userText, { grammar, maxTokens: 1400, temperature: 0.2 });
-    return JsonParser.parse(raw, { debug, expectObject: true, repairAttempts: true });
+    return JsonParser.parse<T>(raw, { debug, expectObject: true, repairAttempts: true });
 }
 ```
 
@@ -64,9 +67,9 @@ It returns:
 
 This protects against early bias before risk reasoning starts.
 
-```js
-async function extractFacts(returnCase) {
-    return promptJson(
+```typescript
+async function extractFacts(returnCase: ReturnCase): Promise<FactsResult> {
+    return promptJson<FactsResult>(
         factsSchema,
         `Phase 1 of 5: FACTS ONLY.
 Extract facts from the return request without evaluation, suspicion, or judgment.
@@ -92,9 +95,9 @@ Output:
 
 The important part is checklist coverage, not just one final score.
 
-```js
-async function screenRedFlags(returnCase, facts) {
-    return promptJson(
+```typescript
+async function screenRedFlags(returnCase: ReturnCase, facts: FactsResult): Promise<RedFlagsResult> {
+    return promptJson<RedFlagsResult>(
         redFlagsSchema,
         `Phase 2 of 5: RED FLAG SCREENING.
 Evaluate potential fraud indicators one by one.
@@ -128,9 +131,9 @@ Output:
 
 Without this phase, risk logic tends to dominate every borderline case.
 
-```js
-async function assessLegitimacy(returnCase, facts) {
-    return promptJson(
+```typescript
+async function assessLegitimacy(returnCase: ReturnCase, facts: FactsResult): Promise<LegitimacyResult> {
+    return promptJson<LegitimacyResult>(
         legitimacySchema,
         `Phase 3 of 5: LEGITIMACY VIEW.
 Now build the customer-side case.
@@ -157,9 +160,14 @@ Output:
 
 This is the governance gate between analysis and action.
 
-```js
-async function checkPolicy(returnCase, policy, redFlags, legitimacy) {
-    return promptJson(
+```typescript
+async function checkPolicy(
+    returnCase: ReturnCase,
+    policy: ReturnPolicy,
+    redFlags: RedFlagsResult,
+    legitimacy: LegitimacyResult
+): Promise<PolicyResult> {
+    return promptJson<PolicyResult>(
         policySchema,
         `Phase 4 of 5: POLICY CHECK.
 Apply policy strictly. Do not invent rules.
@@ -189,9 +197,15 @@ Output:
 
 The prompt explicitly references conflict handling (for example fraud 6/10 vs legitimacy 7/10), so the result must explain how policy resolves the tension.
 
-```js
-async function makeDecision(returnCase, phase1Facts, redFlags, legitimacy, policyResult) {
-    return promptJson(
+```typescript
+async function makeDecision(
+    returnCase: ReturnCase,
+    phase1Facts: FactsResult,
+    redFlags: RedFlagsResult,
+    legitimacy: LegitimacyResult,
+    policyResult: PolicyResult
+): Promise<DecisionResult> {
+    return promptJson<DecisionResult>(
         decisionSchema,
         `Phase 5 of 5: FINAL DECISION.
 You can decide only now. Use all prior phases.
@@ -219,8 +233,11 @@ Then it prints a compact report and writes a browser visualization via:
 
 This keeps the core file focused on CoT logic.
 
-```js
-async function runChainOfThoughtReturnDecision(returnCase, policy) {
+```typescript
+async function runChainOfThoughtReturnDecision(
+    returnCase: ReturnCase,
+    policy: ReturnPolicy
+): Promise<ChainOfThoughtResult> {
     const facts = await extractFacts(returnCase);
     const redFlags = await screenRedFlags(returnCase, facts);
     const legitimacy = await assessLegitimacy(returnCase, facts);
@@ -254,7 +271,7 @@ This is intentionally a middle-ground configuration so the example works without
 
 If you swap in a base/chat model without internal reasoning (Llama-3 chat, Phi, Mistral-instruct, Qwen3 with `thoughts: "discourage"`):
 
-```js
+```typescript
 const raw = await session.prompt(userText, {
     grammar,
     maxTokens: 1800,
@@ -271,7 +288,7 @@ const raw = await session.prompt(userText, {
 
 If you swap in a reasoning-tuned model (o3, DeepSeek-R1, Qwen3 with `thoughts: "auto"`, Claude Extended Thinking via API):
 
-```js
+```typescript
 const raw = await session.prompt(userText, {
     grammar,
     maxTokens: 900,
@@ -288,7 +305,7 @@ const raw = await session.prompt(userText, {
 
 For `node-llama-cpp`, the clean switch for Qwen thought behavior is the wrapper option:
 
-```js
+```typescript
 import { QwenChatWrapper } from "node-llama-cpp";
 
 const reasoningWrapper = new QwenChatWrapper({
@@ -303,7 +320,7 @@ const nonReasoningWrapper = new QwenChatWrapper({
 
 Then create the chat session with the wrapper you want for that phase/run:
 
-```js
+```typescript
 const session = new LlamaChatSession({
     contextSequence: context.getSequence(),
     systemPrompt,

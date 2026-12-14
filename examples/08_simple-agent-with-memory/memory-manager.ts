@@ -4,22 +4,57 @@ import {fileURLToPath} from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+export interface MemoryRecord {
+    type: string;
+    key: string;
+    value: string;
+    source: string;
+    timestamp: string;
+}
+
+export interface MemoryStore {
+    memories: MemoryRecord[];
+    conversationHistory: unknown[];
+}
+
+export interface NewMemory {
+    type: string;
+    key: string;
+    value: string;
+    source?: string;
+}
+
+// The old file format, before memories were stored as typed records
+interface LegacyMemoryFile {
+    memories?: unknown;
+    conversationHistory?: unknown;
+    facts?: unknown;
+    preferences?: unknown;
+}
+
+interface LegacyFact {
+    content?: unknown;
+    timestamp?: string;
+}
+
 export class MemoryManager {
-    constructor(memoryFileName = './memory.json') {
+    memoryFilePath: string;
+
+    constructor(memoryFileName: string = './memory.json') {
         this.memoryFilePath = path.resolve(__dirname, memoryFileName);
     }
 
-    async loadMemories() {
+    async loadMemories(): Promise<MemoryStore> {
         try {
             const data = await fs.readFile(this.memoryFilePath, 'utf-8');
-            const json = JSON.parse(data);
+            const json: LegacyMemoryFile = JSON.parse(data);
 
             // 🔧 Migrate old schema if needed
             if (!json.memories) {
-                const upgraded = {memories: [], conversationHistory: []};
+                const upgraded: MemoryStore = {memories: [], conversationHistory: []};
 
                 if (Array.isArray(json.facts)) {
-                    for (const f of json.facts) {
+                    for (const f of json.facts as LegacyFact[]) {
                         upgraded.memories.push({
                             type: 'fact',
                             key: this.extractKey(f.content),
@@ -49,18 +84,18 @@ export class MemoryManager {
             if (!Array.isArray(json.memories)) json.memories = [];
             if (!Array.isArray(json.conversationHistory)) json.conversationHistory = [];
 
-            return json;
+            return json as MemoryStore;
         } catch {
             return {memories: [], conversationHistory: []};
         }
     }
 
-    async saveMemories(memories) {
+    async saveMemories(memories: MemoryStore): Promise<void> {
         await fs.writeFile(this.memoryFilePath, JSON.stringify(memories, null, 2));
     }
 
     // Add or update memory without duplicates
-    async addMemory({type, key, value, source = 'user'}) {
+    async addMemory({type, key, value, source = 'user'}: NewMemory): Promise<void> {
         const data = await this.loadMemories();
 
         // Normalize for comparison
@@ -99,7 +134,7 @@ export class MemoryManager {
         await this.saveMemories(data);
     }
 
-    async getMemorySummary() {
+    async getMemorySummary(): Promise<string> {
         const data = await this.loadMemories();
         const facts = Array.isArray(data.memories)
             ? data.memories.filter(m => m.type === 'fact')
@@ -123,13 +158,13 @@ export class MemoryManager {
         return summary;
     }
 
-    extractKey(content) {
+    extractKey(content: unknown): string {
         if (typeof content !== 'string') return 'unknown';
         const [key] = content.split(':').map(s => s.trim());
         return key || 'unknown';
     }
 
-    extractValue(content) {
+    extractValue(content: unknown): string {
         if (typeof content !== 'string') return '';
         const parts = content.split(':').map(s => s.trim());
         return parts.length > 1 ? parts.slice(1).join(':') : content;

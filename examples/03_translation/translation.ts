@@ -1,6 +1,8 @@
 import {
     getLlama,
     LlamaChatSession,
+    LlamaLogLevel,
+    TemplateChatWrapper,
 } from "node-llama-cpp";
 import {fileURLToPath} from "url";
 import path from "path";
@@ -8,7 +10,7 @@ import path from "path";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const llama = await getLlama({
-    logLevel: 'error'
+    logLevel: LlamaLogLevel.error
 });
 const model = await llama.loadModel({
     modelPath: path.join(
@@ -21,8 +23,21 @@ const model = await llama.loadModel({
 });
 
 const context = await model.createContext();
+
+// This GGUF file carries no chat template, so node-llama-cpp would fall back to
+// the Llama 2 format - the model then never emits its end token and repeats
+// itself forever. Apertus uses its own special tokens, spelled out here.
+const chatWrapper = new TemplateChatWrapper({
+    template: "<|system_start|>{{systemPrompt}}<|system_end|><|developer_start|>Deliberation: disabled\nTool Capabilities: disabled<|developer_end|>{{history}}<|assistant_start|>{{completion}}<|assistant_end|>",
+    historyTemplate: {
+        system: "<|system_start|>{{message}}<|system_end|>",
+        user: "<|user_start|>{{message}}<|user_end|>",
+        model: "<|assistant_start|>{{message}}<|assistant_end|>"
+    }
+});
 const session = new LlamaChatSession({
     contextSequence: context.getSequence(),
+    chatWrapper,
     systemPrompt: `Du bist ein erfahrener wissenschaftlicher Übersetzer für technische Texte aus dem Englischen ins 
     Deutsche.
     

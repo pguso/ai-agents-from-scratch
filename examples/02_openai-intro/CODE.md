@@ -1,6 +1,6 @@
 # Code Explanation: OpenAI Intro
 
-This guide walks through each example in `openai-intro.js`, explaining how to work with OpenAI's API from the ground up.
+This guide walks through each example in `openai-intro.ts`, explaining how to work with OpenAI's API from the ground up.
 
 ## Requirements
 
@@ -23,9 +23,10 @@ Then edit `.env` and add your actual API key.
 
 ## Setup and Initialization
 
-```javascript
+```typescript
 import OpenAI from 'openai';
 import 'dotenv/config';
+import type {ChatCompletionMessageParam} from 'openai/resources/chat/completions';
 
 const client = new OpenAI({
     apiKey: process.env.OPENAI_API_KEY,
@@ -35,6 +36,7 @@ const client = new OpenAI({
 **What's happening:**
 - `import OpenAI from 'openai'` - Import the official OpenAI SDK for Node.js
 - `import 'dotenv/config'` - Load environment variables from `.env` file
+- `import type {ChatCompletionMessageParam}` - The SDK's type for one chat message, used to type the conversation history in Example 4
 - `new OpenAI({...})` - Create a client instance that handles API authentication and requests
 - `process.env.OPENAI_API_KEY` - Your API key from platform.openai.com (never hardcode this!)
 
@@ -44,7 +46,7 @@ const client = new OpenAI({
 
 ## Example 1: Basic Chat Completion
 
-```javascript
+```typescript
 const response = await client.chat.completions.create({
     model: 'gpt-4o',
     messages: [
@@ -64,7 +66,7 @@ console.log(response.choices[0].message.content);
 - `message.content` - The actual text response from the AI
 
 **Response structure:**
-```javascript
+```typescript
 {
   id: 'chatcmpl-...',
   object: 'chat.completion',
@@ -92,7 +94,7 @@ console.log(response.choices[0].message.content);
 
 ## Example 2: System Prompts
 
-```javascript
+```typescript
 const response = await client.chat.completions.create({
     model: 'gpt-4o',
     messages: [
@@ -115,7 +117,7 @@ const response = await client.chat.completions.create({
 
 ## Example 3: Temperature Control
 
-```javascript
+```typescript
 // Focused response
 const focusedResponse = await client.chat.completions.create({
     model: 'gpt-4o',
@@ -154,8 +156,8 @@ const creativeResponse = await client.chat.completions.create({
 
 ## Example 4: Conversation Context
 
-```javascript
-const messages = [
+```typescript
+const messages: ChatCompletionMessageParam[] = [
     { role: 'system', content: 'You are a helpful coding tutor.' },
     { role: 'user', content: 'What is a Promise in JavaScript?' },
 ];
@@ -179,6 +181,7 @@ const response2 = await client.chat.completions.create({
 ```
 
 **What's happening:**
+- `messages` is typed as `ChatCompletionMessageParam[]`, so it accepts system, user and assistant messages — including the assistant message the API returns
 - OpenAI models are **stateless** - they don't remember previous conversations
 - We maintain context by sending the entire conversation history with each request
 - Each request is independent; you must include all relevant messages
@@ -200,7 +203,7 @@ const response2 = await client.chat.completions.create({
 
 ## Example 5: Streaming Responses
 
-```javascript
+```typescript
 const stream = await client.chat.completions.create({
     model: 'gpt-4o',
     messages: [
@@ -260,7 +263,7 @@ time [chunk arrives: " time"]
 
 ## Example 6: Token Usage
 
-```javascript
+```typescript
 const response = await client.chat.completions.create({
     model: 'gpt-4o',
     messages: [
@@ -270,14 +273,14 @@ const response = await client.chat.completions.create({
 });
 
 console.log("Token usage:");
-console.log("- Prompt tokens: " + response.usage.prompt_tokens);
-console.log("- Completion tokens: " + response.usage.completion_tokens);
-console.log("- Total tokens: " + response.usage.total_tokens);
+console.log("- Prompt tokens: " + response.usage?.prompt_tokens);
+console.log("- Completion tokens: " + response.usage?.completion_tokens);
+console.log("- Total tokens: " + response.usage?.total_tokens);
 ```
 
 **What's happening:**
 - `max_tokens` - Limits the length of the AI's response
-- `response.usage` - Contains token consumption details
+- `response.usage` - Contains token consumption details (optional in the SDK's types, hence `?.`)
 - **Prompt tokens:** Your input (messages you sent)
 - **Completion tokens:** AI's output (the response)
 - **Total tokens:** Sum of both (what you're billed for)
@@ -295,7 +298,7 @@ console.log("- Total tokens: " + response.usage.total_tokens);
 3. **Response control:** Use `max_tokens` to prevent overly long responses
 
 **Practical limits:**
-```javascript
+```typescript
 // Prevent runaway responses
 max_tokens: 150,  // ~100 words
 
@@ -314,7 +317,7 @@ max_tokens: 1000, // ~750 words
 
 ## Example 7: Model Comparison
 
-```javascript
+```typescript
 // GPT-4o - Most capable
 const gpt4Response = await client.chat.completions.create({
     model: 'gpt-4o',
@@ -359,12 +362,13 @@ const gpt35Response = await client.chat.completions.create({
 
 ## Error Handling
 
-```javascript
+```typescript
 try {
     await basicCompletion();
 } catch (error) {
-    console.error("Error:", error.message);
-    if (error.message.includes('API key')) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error("Error:", message);
+    if (message.includes('API key')) {
         console.error("\nMake sure to set your OPENAI_API_KEY in a .env file");
     }
 }

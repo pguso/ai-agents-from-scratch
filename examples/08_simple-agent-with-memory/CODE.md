@@ -1,17 +1,17 @@
-# Code Explanation: simple-agent-with-memory.js
+# Code Explanation: simple-agent-with-memory.ts
 
 This example extends the simple agent with **persistent memory**, enabling it to remember information across sessions while intelligently avoiding duplicate saves.
 
 ## Key Components
 
 ### 1. MemoryManager Import
-```javascript
-import {MemoryManager} from "./memory-manager.js";
+```typescript
+import {MemoryManager} from "./memory-manager.ts";
 ```
 Custom class for persisting agent memories to JSON files with unified memory storage.
 
 ### 2. Initialize Memory Manager
-```javascript
+```typescript
 const memoryManager = new MemoryManager('./agent-memory.json');
 const memorySummary = await memoryManager.getMemorySummary();
 ```
@@ -20,7 +20,7 @@ const memorySummary = await memoryManager.getMemorySummary();
 - Handles migration from old memory schemas
 
 ### 3. Memory-Aware System Prompt with Reasoning
-```javascript
+```typescript
 const systemPrompt = `
 You are a helpful assistant with long-term memory.
 
@@ -54,14 +54,13 @@ ${memorySummary}
 - Instructs when to update vs. acknowledge existing data
 
 ### 4. saveMemory Function
-```javascript
+```typescript
 const saveMemory = defineChatSessionFunction({
     description: "Save important information to long-term memory (user preferences, facts, personal details)",
     params: {
         type: "object",
         properties: {
             type: {
-                type: "string",
                 enum: ["fact", "preference"]
             },
             key: { type: "string" },
@@ -69,7 +68,7 @@ const saveMemory = defineChatSessionFunction({
         },
         required: ["type", "key", "value"]
     },
-    async handler({ type, key, value }) {
+    async handler({ type, key, value }): Promise<string> {
         await memoryManager.addMemory({ type, key, value });
         return `Memory saved: ${key} = ${value}`;
     }
@@ -78,6 +77,7 @@ const saveMemory = defineChatSessionFunction({
 
 **What it does:**
 - Uses structured key-value format for all memories
+- `type` is declared with `enum` only: node-llama-cpp then types the handler's `type` as `"fact" | "preference"` (a schema with both `type` and `enum` would leave it typed as `undefined`)
 - Saves both facts and preferences with the same method
 - Automatically handles duplicates (updates if value changes)
 - Persists to JSON file
@@ -89,7 +89,7 @@ const saveMemory = defineChatSessionFunction({
 - `value`: The actual information (e.g., "Alex", "pizza")
 
 ### 5. Example Conversation
-```javascript
+```typescript
 const prompt1 = "Hi! My name is Alex and I love pizza.";
 const response1 = await session.prompt(prompt1, {functions});
 // Agent calls saveMemory twice:
@@ -129,15 +129,15 @@ No function call! Just acknowledges: "Yes, I remember your name is Alex."
 
 ## The MemoryManager Class
 
-Located in `memory-manager.js`:
-```javascript
+Located in `memory-manager.ts`:
+```typescript
 class MemoryManager {
-  async loadMemories()           // Load from JSON (handles schema migration)
-  async saveMemories()           // Write to JSON
-  async addMemory()              // Unified method for all memory types
-  async getMemorySummary()       // Format memories for system prompt
-  extractKey()                   // Helper for migration
-  extractValue()                 // Helper for migration
+  async loadMemories(): Promise<MemoryStore>        // Load from JSON (handles schema migration)
+  async saveMemories(memories: MemoryStore)         // Write to JSON
+  async addMemory(memory: NewMemory)                // Unified method for all memory types
+  async getMemorySummary(): Promise<string>         // Format memories for system prompt
+  extractKey(content: unknown): string              // Helper for migration
+  extractValue(content: unknown): string            // Helper for migration
 }
 ```
 
@@ -149,14 +149,14 @@ class MemoryManager {
 ## Key Concepts
 
 ### 1. Structured Memory Format
-All memories now use a consistent structure:
-```javascript
-{
-  type: "fact" | "preference",
-  key: "user_name",           // Identifier
-  value: "Alex",              // The actual data
-  source: "user",             // Where it came from
-  timestamp: "2025-10-29..."  // When it was saved/updated
+All memories now use a consistent structure, the `MemoryRecord` interface in `memory-manager.ts`:
+```typescript
+interface MemoryRecord {
+  type: string;       // "fact" or "preference"
+  key: string;        // Identifier, e.g. "user_name"
+  value: string;      // The actual data, e.g. "Alex"
+  source: string;     // Where it came from, e.g. "user"
+  timestamp: string;  // When it was saved/updated, e.g. "2025-10-29..."
 }
 ```
 

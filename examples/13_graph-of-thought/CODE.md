@@ -1,11 +1,11 @@
-# Code explanation: `graph-of-thought.js`
+# Code explanation: `graph-of-thought.ts`
 
 This is a code-first walkthrough of the GoT implementation used in Example 13.
 
 ## Run
 
 ```bash
-node examples/13_graph-of-thought/graph-of-thought.js
+npx tsx examples/13_graph-of-thought/graph-of-thought.ts
 ```
 
 ---
@@ -16,17 +16,19 @@ node examples/13_graph-of-thought/graph-of-thought.js
 
 ### Stored state
 
-- `nodes: Map<string, node>`
-- `edges: Map<string, parentId[]>`
+- `nodes: Map<string, ThoughtNode>`
+- `edges: Map<string, string[]>` (node id -> parent ids)
 - `nextId` for sequential node ids (`n1`, `n2`, ...)
 
 ### Key methods
 
 - `addNode(type, content, meta, parentIds)`
-- `get(id)`
+- `get(id)` (throws if the id does not exist)
 - `parents(id)`
 - `byType(type)`
 - `printGraph()` (debug trace of all nodes + edges)
+
+Each `ThoughtNode` has an `id`, a `type` (`"root" | "hypothesis" | "contrast" | "synthesis" | "refined" | "conclusion"`), its `content`, a `score` and a `meta` object for extra data.
 
 This is what makes the example truly graph-based instead of tree-based.
 
@@ -34,11 +36,11 @@ This is what makes the example truly graph-based instead of tree-based.
 
 ## 2) Shared JSON call utility: `promptJson()`
 
-`promptJson(schema, userText)` is reused by every operation:
+`promptJson<T>(schema, userText)` is reused by every operation:
 
 - resets chat history,
 - enforces schema grammar,
-- parses JSON safely.
+- parses JSON safely and returns it typed as `T` (one interface per schema, e.g. `HypothesisResult`, `ContrastResult`).
 
 All operation functions are then clean and focused on graph logic.
 
@@ -54,8 +56,9 @@ All operation functions are then clean and focused on graph logic.
 
 ### `scoreAll(...)` -> updates `score` on hypothesis nodes
 
-- raw criterion scoring per hypothesis
-- strict reranking pass (no ties) with calibrated spread
+- raw criterion scoring per hypothesis; the LLM judges the three criteria, the weighted score (`0.45 / 0.35 / 0.20`) is computed in code
+- the prompt's JSON samples use placeholders (`<your score 1-10>`), because a small model copies concrete sample numbers into every answer
+- strict reranking pass (no ties) with calibrated spread; the ranking only counts if it names every hypothesis ID exactly once
 - writes score back into graph nodes
 
 ### `contrast(...)` -> `contrast` node

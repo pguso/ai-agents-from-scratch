@@ -2,45 +2,135 @@
  * Example 13: Graph of Thought (GoT) - Motivation analysis
  *
  * Run:
- *   node examples/13_graph-of-thought/graph-of-thought.js
+ *   npx tsx examples/13_graph-of-thought/graph-of-thought.ts
  */
 
 import { getLlama, LlamaChatSession } from "node-llama-cpp";
+import type { GbnfJsonObjectSchema } from "node-llama-cpp";
 import { fileURLToPath } from "url";
 import path from "path";
-import { JsonParser } from "../../helper/json-parser.js";
-import { writeGoTMotivationVisualization } from "../../helper/visualization-writers.js";
+import { JsonParser } from "../../helper/json-parser.ts";
+import { writeGoTMotivationVisualization } from "../../helper/visualization-writers.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const debug = false;
 
+/** What kind of thought a node holds. */
+type NodeType = "root" | "hypothesis" | "contrast" | "synthesis" | "refined" | "conclusion";
+
+/** The per-criterion scores kept on a hypothesis node. */
+interface ScoreDetails {
+    explanatory_power: number;
+    plausibility: number;
+    depth: number;
+}
+
+/** Extra data a node carries beside its main content; which keys are set depends on the node type. */
+interface NodeMeta {
+    type?: string;
+    signals?: string[];
+    blind_spot?: string;
+    rawReasoning?: string;
+    rawDetails?: ScoreDetails;
+    meaning?: string;
+    preserved_core?: string;
+    [key: string]: unknown;
+}
+
+/** One thought in the graph. */
+interface ThoughtNode {
+    id: string;
+    type: NodeType;
+    content: string;
+    meta: NodeMeta;
+    score: number;
+}
+
+/** LLM result shapes (each matches its schema below). */
+interface HypothesisResult {
+    argument: string;
+    signals: string[];
+    blind_spot: string;
+}
+
+interface ScoreResult {
+    explanatory_power: number;
+    plausibility: number;
+    depth: number;
+    reasoning: string;
+}
+
+interface RankingResult {
+    ranking: string[];
+    rationale: string;
+}
+
+interface ContrastResult {
+    contradiction: string;
+    meaning: string;
+}
+
+interface SynthResult {
+    synthesis: string;
+}
+
+interface RefineResult {
+    refined_argument: string;
+    preserved_core: string;
+}
+
+// A `type` (not an `interface`) so it can be stored as NodeMeta in conclude()
+type ConclusionResult = {
+    core_motivation: string;
+    psychological_picture: string;
+    contradictions_as_signal: string;
+    recommendation: string;
+    what_tot_missed: string[];
+};
+
+interface Conclusion extends ConclusionResult {
+    id: string;
+}
+
+interface GoTResult {
+    behavior: string;
+    graph: ThoughtGraph;
+    conclusion: Conclusion;
+}
+
 class ThoughtGraph {
+    nodes: Map<string, ThoughtNode>;
+    edges: Map<string, string[]>;
+    nextId: number;
+
     constructor() {
         this.nodes = new Map();
         this.edges = new Map();
         this.nextId = 1;
     }
 
-    addNode(type, content, meta = {}, parentIds = []) {
+    addNode(type: NodeType, content: string, meta: NodeMeta = {}, parentIds: string[] = []): string {
         const id = `n${this.nextId++}`;
         this.nodes.set(id, { id, type, content, meta, score: 0 });
         this.edges.set(id, parentIds);
         return id;
     }
 
-    get(id) {
-        return this.nodes.get(id);
+    get(id: string): ThoughtNode {
+        const node = this.nodes.get(id);
+        if (!node) throw new Error(`Unknown node id: ${id}`);
+        return node;
     }
 
-    parents(id) {
+    parents(id: string): (ThoughtNode | undefined)[] {
         return (this.edges.get(id) || []).map((p) => this.nodes.get(p));
     }
 
-    byType(type) {
+    byType(type: NodeType): ThoughtNode[] {
         return [...this.nodes.values()].filter((n) => n.type === type);
     }
 
-    printGraph() {
+    printGraph(): void {
         console.log("\nGraph structure (all nodes and edges):");
         for (const [id, node] of this.nodes) {
             const pIds = this.edges.get(id) || [];
@@ -55,7 +145,7 @@ const systemPrompt = `You are a careful psychology analysis assistant.
 You always return valid JSON that matches the required schema.
 No markdown, no code fences, no text outside JSON.`;
 
-const hypothesisSchema = {
+const hypothesisSchema: GbnfJsonObjectSchema = {
     type: "object",
     properties: {
         argument: { type: "string" },
@@ -65,19 +155,18 @@ const hypothesisSchema = {
     required: ["argument", "signals", "blind_spot"]
 };
 
-const scoreSchema = {
+const scoreSchema: GbnfJsonObjectSchema = {
     type: "object",
     properties: {
         explanatory_power: { type: "number" },
         plausibility: { type: "number" },
         depth: { type: "number" },
-        score: { type: "number" },
         reasoning: { type: "string" }
     },
-    required: ["explanatory_power", "plausibility", "depth", "score", "reasoning"]
+    required: ["explanatory_power", "plausibility", "depth", "reasoning"]
 };
 
-const rankingSchema = {
+const rankingSchema: GbnfJsonObjectSchema = {
     type: "object",
     properties: {
         ranking: {
@@ -91,7 +180,7 @@ const rankingSchema = {
     required: ["ranking", "rationale"]
 };
 
-const contrastSchema = {
+const contrastSchema: GbnfJsonObjectSchema = {
     type: "object",
     properties: {
         contradiction: { type: "string" },
@@ -100,7 +189,7 @@ const contrastSchema = {
     required: ["contradiction", "meaning"]
 };
 
-const synthSchema = {
+const synthSchema: GbnfJsonObjectSchema = {
     type: "object",
     properties: {
         synthesis: { type: "string" }
@@ -108,7 +197,7 @@ const synthSchema = {
     required: ["synthesis"]
 };
 
-const refineSchema = {
+const refineSchema: GbnfJsonObjectSchema = {
     type: "object",
     properties: {
         refined_argument: { type: "string" },
@@ -117,7 +206,7 @@ const refineSchema = {
     required: ["refined_argument", "preserved_core"]
 };
 
-const conclusionSchema = {
+const conclusionSchema: GbnfJsonObjectSchema = {
     type: "object",
     properties: {
         core_motivation: { type: "string" },
@@ -139,7 +228,7 @@ const session = new LlamaChatSession({
     systemPrompt
 });
 
-async function promptJson(schema, userText) {
+async function promptJson<T>(schema: GbnfJsonObjectSchema, userText: string): Promise<T> {
     session.resetChatHistory();
     const grammar = await llama.createGrammarForJsonSchema(schema);
     const raw = await session.prompt(userText, {
@@ -147,15 +236,20 @@ async function promptJson(schema, userText) {
         maxTokens: 1200,
         temperature: 0.2
     });
-    return JsonParser.parse(raw, { debug, expectObject: true, repairAttempts: true });
+    return JsonParser.parse<T>(raw, { debug, expectObject: true, repairAttempts: true });
 }
 
-async function branch(sessionObj, graph, rootId, hypothesisTypes) {
+async function branch(
+    sessionObj: LlamaChatSession,
+    graph: ThoughtGraph,
+    rootId: string,
+    hypothesisTypes: string[]
+): Promise<string[]> {
     const behavior = graph.get(rootId).content;
-    const ids = [];
+    const ids: string[] = [];
 
     for (const type of hypothesisTypes) {
-        const result = await promptJson(
+        const result = await promptJson<HypothesisResult>(
             hypothesisSchema,
             `You are an experienced psychologist.
 Analyze this behavior strictly through one lens:
@@ -191,18 +285,16 @@ Return JSON:
     return ids;
 }
 
-async function scoreAll(graph, hypothesisIds) {
+async function scoreAll(graph: ThoughtGraph, hypothesisIds: string[]): Promise<void> {
     const behavior = graph.get("n1").content;
     for (const id of hypothesisIds) {
         const node = graph.get(id);
-        const result = await promptJson(
+        const result = await promptJson<ScoreResult>(
             scoreSchema,
             `Score this psychological hypothesis from 1 to 10.
 Criteria: explanatory power, plausibility, depth.
 Use decimal values (one decimal) for each criterion.
-Compute score with:
-score = 0.45 * explanatory_power + 0.35 * plausibility + 0.20 * depth
-Use score variety where justified. Avoid identical scores unless two hypotheses are truly indistinguishable.
+Judge this hypothesis on its own merits - do not reuse numbers from an example.
 
 Behavior:
 "${behavior}"
@@ -212,14 +304,18 @@ Hypothesis:
 
 Return JSON:
 {
-  "explanatory_power": 7.6,
-  "plausibility": 7.9,
-  "depth": 6.8,
-  "score": 7.5,
+  "explanatory_power": <your score 1-10>,
+  "plausibility": <your score 1-10>,
+  "depth": <your score 1-10>,
   "reasoning": "Short reason"
 }`
         );
-        node.score = Number(result.score);
+        // The weighted score is computed in code - arithmetic is not the LLM's job
+        const score =
+            0.45 * Number(result.explanatory_power) +
+            0.35 * Number(result.plausibility) +
+            0.20 * Number(result.depth);
+        node.score = Number(score.toFixed(1));
         node.meta.rawReasoning = result.reasoning;
         node.meta.rawDetails = {
             explanatory_power: Number(result.explanatory_power),
@@ -235,7 +331,7 @@ Return JSON:
             return `${id}: ${n.content}`;
         })
         .join("\n\n");
-    const ranked = await promptJson(
+    const ranked = await promptJson<RankingResult>(
         rankingSchema,
         `Rank these hypothesis node IDs from strongest to weakest.
 You must return strict order with no ties.
@@ -244,22 +340,26 @@ ${rankingPayload}
 
 Return JSON:
 {
-  "ranking": ["n2", "n4", "n3", "n5"],
+  "ranking": ["<id of the strongest>", ..., "<id of the weakest>"],
   "rationale": "short reason"
 }`
     );
     const order = Array.isArray(ranked.ranking) ? ranked.ranking : [];
-    const valid = order.length === hypothesisIds.length && new Set(order).size === hypothesisIds.length;
+    // A valid ranking names every hypothesis ID exactly once
+    const valid =
+        order.length === hypothesisIds.length &&
+        new Set(order).size === hypothesisIds.length &&
+        order.every((id) => hypothesisIds.includes(id));
     if (valid) {
         const base = 8.8;
         const step = 0.7;
         order.forEach((id, idx) => {
-            const n = graph.get(id);
+            const n = graph.nodes.get(id);
             if (n) n.score = Number((base - idx * step).toFixed(1));
         });
         console.log("  Calibrated scores (used for ranking):");
         order.forEach((id) => {
-            const n = graph.get(id);
+            const n = graph.nodes.get(id);
             if (n) {
                 const d = n.meta.rawDetails || { explanatory_power: 0, plausibility: 0, depth: 0 };
                 console.log(`    - [${id}] ${n.score}/10`);
@@ -272,11 +372,11 @@ Return JSON:
     }
 }
 
-async function contrast(graph, idA, idB) {
+async function contrast(graph: ThoughtGraph, idA: string, idB: string): Promise<string> {
     const a = graph.get(idA);
     const b = graph.get(idB);
 
-    const result = await promptJson(
+    const result = await promptJson<ContrastResult>(
         contrastSchema,
         `Analyze two competing hypotheses about the same behavior.
 
@@ -304,7 +404,7 @@ Return JSON:
     return id;
 }
 
-async function aggregate(graph, sourceIds, task) {
+async function aggregate(graph: ThoughtGraph, sourceIds: string[], task: string): Promise<string> {
     const sourceText = sourceIds
         .map((id) => {
             const n = graph.get(id);
@@ -312,7 +412,7 @@ async function aggregate(graph, sourceIds, task) {
         })
         .join("\n\n");
 
-    const result = await promptJson(
+    const result = await promptJson<SynthResult>(
         synthSchema,
         `Synthesize these psychological perspectives.
 
@@ -331,11 +431,11 @@ Return JSON:
     return id;
 }
 
-async function refine(graph, weakId, strongId) {
+async function refine(graph: ThoughtGraph, weakId: string, strongId: string): Promise<string> {
     const weak = graph.get(weakId);
     const strong = graph.get(strongId);
 
-    const result = await promptJson(
+    const result = await promptJson<RefineResult>(
         refineSchema,
         `Refine a weaker hypothesis using a stronger one.
 Keep the weak hypothesis core, but close its blind spots.
@@ -364,7 +464,7 @@ Return JSON:
     return id;
 }
 
-async function conclude(graph, sourceIds, behavior) {
+async function conclude(graph: ThoughtGraph, sourceIds: string[], behavior: string): Promise<Conclusion> {
     const sourceText = sourceIds
         .map((id) => {
             const n = graph.get(id);
@@ -372,7 +472,7 @@ async function conclude(graph, sourceIds, behavior) {
         })
         .join("\n\n");
 
-    const result = await promptJson(
+    const result = await promptJson<ConclusionResult>(
         conclusionSchema,
         `Create a final integrated motivation analysis.
 Use all perspectives, syntheses, and contradictions.
@@ -389,7 +489,7 @@ Return JSON:
   "psychological_picture": "3-4 sentence full picture",
   "contradictions_as_signal": "2 sentences on why contradictions are diagnostically useful",
   "recommendation": "2-3 sentence recommendation",
-  "what_tot_missed": ["Insight 1", "Insight 2", "Insight 3"]
+  "what_tot_missed": ["<an insight a single-branch ToT run would have missed>", "..."]
 }`
     );
 
@@ -398,7 +498,7 @@ Return JSON:
 }
 
 
-async function runGoTMotivationAnalysis(behavior) {
+async function runGoTMotivationAnalysis(behavior: string): Promise<GoTResult> {
     console.log("\nGraph of Thought: Motivation analysis of a person");
     console.log(`Behavior: "${behavior}"\n`);
 

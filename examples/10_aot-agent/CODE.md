@@ -1,12 +1,12 @@
-# Code Explanation: aot-agent.js
+# Code Explanation: aot-agent.ts
 
 This example demonstrates the **Atom of Thought** prompting pattern using a mathematical calculator as the domain.
 
 ## Three-Phase Architecture
 
 ### Phase 1: Planning (LLM)
-```javascript
-async function generatePlan(userPrompt) {
+```typescript
+async function generatePlan(userPrompt: string): Promise<Plan> {
     const grammar = await llama.createGrammarForJsonSchema(planSchema);
     const planText = await session.prompt(userPrompt, { grammar });
     return grammar.parse(planText);
@@ -32,8 +32,8 @@ async function generatePlan(userPrompt) {
 ```
 
 ### Phase 2: Validation (System)
-```javascript
-function validatePlan(plan) {
+```typescript
+function validatePlan(plan: Plan): boolean {
     const allowedTools = new Set(Object.keys(tools));
     
     for (const atom of plan.atoms) {
@@ -41,34 +41,39 @@ function validatePlan(plan) {
         if (atom.kind === "tool" && !allowedTools.has(atom.name)) {
             throw new Error(`Unknown tool: ${atom.name}`);
         }
+        for (const depId of atom.dependsOn ?? []) {
+            if (depId >= atom.id) throw new Error(`Atom ${atom.id} depends on a later atom`);
+        }
     }
+    return true;
 }
 ```
 
 **Validates:**
 - No duplicate atom IDs
 - Only allowed tools are referenced
-- Dependencies make sense
+- Dependencies point to an existing atom with a smaller ID (atoms run in ID order, so a forward reference could never be satisfied)
 - JSON structure is correct
 
 ### Phase 3: Execution (System)
-```javascript
-function executePlan(plan) {
-    const state = {};
+```typescript
+function executePlan(plan: Plan): ExecutionState {
+    const state: ExecutionState = {};
     
     for (const atom of sortedAtoms) {
         // Resolve dependencies
-        let resolvedInput = {};
-        for (const [key, value] of Object.entries(atom.input)) {
-            if (value.startsWith('<result_of_')) {
-                const refId = parseInt(value.match(/\d+/)[0]);
+        let resolvedInput: Record<string, unknown> = {};
+        for (const [key, value] of Object.entries(atom.input ?? {})) {
+            if (typeof value === 'string' && value.startsWith('<result_of_')) {
+                const refId = parseInt(value.match(/\d+/)![0]);
                 resolvedInput[key] = state[refId];
             }
         }
         
         // Execute
-        state[atom.id] = tools[atom.name](resolvedInput.a, resolvedInput.b);
+        state[atom.id] = tools[atom.name](resolvedInput.a as number, resolvedInput.b as number);
     }
+    return state;
 }
 ```
 
@@ -102,8 +107,10 @@ function executePlan(plan) {
 ## Tool Implementation
 
 Tools are **pure functions** with no side effects:
-```javascript
-const tools = {
+```typescript
+type ToolFn = (a: number, b: number) => number;
+
+const tools: Record<string, ToolFn> = {
     add: (a, b) => {
         const result = a + b;
         console.log(`EXECUTING: add(${a}, ${b}) = ${result}`);
@@ -141,7 +148,7 @@ Final Answer
 ```
 
 ## Error Handling
-```javascript
+```typescript
 // Atom validation fails → re-prompt LLM
 validatePlan(plan); // throws if invalid
 

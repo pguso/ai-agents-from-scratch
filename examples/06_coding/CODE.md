@@ -1,11 +1,11 @@
-# Code Explanation: coding.js
+# Code Explanation: coding.ts
 
 This file demonstrates **streaming responses** with token limits and real-time output, showing how to get immediate feedback from the LLM as it generates text.
 
 ## Step-by-Step Code Breakdown
 
 ### 1. Import and Setup (Lines 1-8)
-```javascript
+```typescript
 import {
     getLlama,
     HarmonyChatWrapper,
@@ -70,7 +70,7 @@ Harmony separates how the model thinks, what actions it takes, and what finally 
 
 
 ### 3. Load Model (Lines 10-18)
-```javascript
+```typescript
 const llama = await getLlama();
 const model = await llama.loadModel({
     modelPath: path.join(
@@ -86,7 +86,7 @@ const model = await llama.loadModel({
 - Larger model = better code explanations
 
 ### 4. Create Context and Session (Lines 19-22)
-```javascript
+```typescript
 const context = await model.createContext();
 const session = new LlamaChatSession({
     chatWrapper: new HarmonyChatWrapper(),
@@ -96,13 +96,13 @@ const session = new LlamaChatSession({
 Basic session setup with no system prompt.
 
 ### 5. Define the Question (Line 24)
-```javascript
+```typescript
 const q1 = `What is hoisting in JavaScript? Explain with examples.`;
 ```
 A technical programming question that requires detailed explanation.
 
 ### 6. Display Context Size (Line 26)
-```javascript
+```typescript
 console.log('context.contextSize', context.contextSize)
 ```
 - Shows the maximum context window size
@@ -110,7 +110,7 @@ console.log('context.contextSize', context.contextSize)
 - Useful for debugging
 
 ### 7. Streaming Prompt Execution (Lines 28-36)
-```javascript
+```typescript
 const a1 = await session.prompt(q1, {
     // Tip: let the lib choose or cap reasonably; using the whole context size can be wasteful
     maxTokens: 2000,
@@ -149,7 +149,7 @@ User → [Token 1] → [Token 2] → [Token 3] → ... → Complete
 ```
 
 ### 8. Display Final Answer (Line 38)
-```javascript
+```typescript
 console.log("\n\nFinal answer:\n", a1);
 ```
 - Prints the complete response again
@@ -157,7 +157,7 @@ console.log("\n\nFinal answer:\n", a1);
 - Shows full text after streaming
 
 ### 9. Cleanup (Lines 41-44)
-```javascript
+```typescript
 session.dispose()
 context.dispose()
 model.dispose()
@@ -207,7 +207,7 @@ Unpredictable cost     Predictable cost
 ### 3. Real-Time Feedback Pattern
 
 The `onTextChunk` callback enables:
-```javascript
+```typescript
 onTextChunk: (text) => {
     // Do anything with each chunk:
     process.stdout.write(text);      // Console output
@@ -219,7 +219,7 @@ onTextChunk: (text) => {
 
 ### 4. Context Size Awareness
 
-```javascript
+```typescript
 console.log('context.contextSize', context.contextSize)
 ```
 
@@ -239,27 +239,27 @@ History: Up to 1996 tokens
 ## Use Cases
 
 ### 1. Code Explanations (This Example)
-```javascript
+```typescript
 prompt: "Explain hoisting in JavaScript"
 → Streams detailed explanation with examples
 ```
 
 ### 2. Long-Form Content Generation
-```javascript
+```typescript
 prompt: "Write a blog post about AI agents"
 maxTokens: 3000
 → Streams article as it's written
 ```
 
 ### 3. Interactive Tutoring
-```javascript
+```typescript
 // User sees explanation being built
 prompt: "Teach me about closures"
 onTextChunk: (text) => displayToUser(text)
 ```
 
 ### 4. Web Applications
-```javascript
+```typescript
 // Server-Sent Events or WebSocket
 onTextChunk: (text) => {
     websocket.send(text);  // Send to browser
@@ -303,7 +303,7 @@ Model Size    GPU (RTX 4090)    CPU (M2 Max)
 ## Advanced Streaming Patterns
 
 ### Pattern 1: Progressive Enhancement
-```javascript
+```typescript
 let buffer = '';
 onTextChunk: (text) => {
     buffer += text;
@@ -316,7 +316,7 @@ onTextChunk: (text) => {
 ```
 
 ### Pattern 2: Early Stopping
-```javascript
+```typescript
 let isRelevant = true;
 onTextChunk: (text) => {
     if (text.includes('irrelevant_keyword')) {
@@ -327,7 +327,7 @@ onTextChunk: (text) => {
 ```
 
 ### Pattern 3: Multi-Consumer
-```javascript
+```typescript
 onTextChunk: (text) => {
     console.log(text);           // Console
     logFile.write(text);         // File

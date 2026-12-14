@@ -1,5 +1,6 @@
 import OpenAI from 'openai';
 import 'dotenv/config';
+import type {ChatCompletionMessageParam} from 'openai/resources/chat/completions';
 
 // Initialize OpenAI client
 // Create an API key at https://platform.openai.com/api-keys
@@ -12,7 +13,7 @@ console.log("=== OpenAI Intro: Understanding the Basics ===\n");
 // ============================================
 // EXAMPLE 1: Basic Chat Completion
 // ============================================
-async function basicCompletion() {
+async function basicCompletion(): Promise<void> {
     console.log("--- Example 1: Basic Chat Completion ---");
 
     const response = await client.chat.completions.create({
@@ -29,7 +30,7 @@ async function basicCompletion() {
 // ============================================
 // EXAMPLE 2: Using System Prompts
 // ============================================
-async function systemPromptExample() {
+async function systemPromptExample(): Promise<void> {
     console.log("--- Example 2: System Prompts (Behavioral Control) ---");
 
     const response = await client.chat.completions.create({
@@ -47,7 +48,7 @@ async function systemPromptExample() {
 // ============================================
 // EXAMPLE 3: Temperature and Creativity
 // ============================================
-async function temperatureExample() {
+async function temperatureExample(): Promise<void> {
     console.log("--- Example 3: Temperature Control ---");
 
     const prompt = "Write a one-sentence tagline for a coffee shop.";
@@ -74,11 +75,11 @@ async function temperatureExample() {
 // ============================================
 // EXAMPLE 4: Conversation with Context
 // ============================================
-async function conversationContext() {
+async function conversationContext(): Promise<void> {
     console.log("--- Example 4: Multi-turn Conversation ---");
 
     // Build conversation history
-    const messages = [
+    const messages: ChatCompletionMessageParam[] = [
         { role: 'system', content: 'You are a helpful coding tutor.' },
         { role: 'user', content: 'What is a Promise in JavaScript?' },
     ];
@@ -113,7 +114,7 @@ async function conversationContext() {
 // ============================================
 // EXAMPLE 5: Streaming Responses
 // ============================================
-async function streamingExample() {
+async function streamingExample(): Promise<void> {
     console.log("--- Example 5: Streaming Response ---");
     console.log("AI: ");
 
@@ -136,7 +137,7 @@ async function streamingExample() {
 // ============================================
 // EXAMPLE 6: Token Usage and Limits
 // ============================================
-async function tokenUsageExample() {
+async function tokenUsageExample(): Promise<void> {
     console.log("--- Example 6: Understanding Token Usage ---");
 
     const response = await client.chat.completions.create({
@@ -149,16 +150,16 @@ async function tokenUsageExample() {
 
     console.log("AI: " + response.choices[0].message.content);
     console.log("\nToken usage:");
-    console.log("- Prompt tokens: " + response.usage.prompt_tokens);
-    console.log("- Completion tokens: " + response.usage.completion_tokens);
-    console.log("- Total tokens: " + response.usage.total_tokens);
+    console.log("- Prompt tokens: " + response.usage?.prompt_tokens);
+    console.log("- Completion tokens: " + response.usage?.completion_tokens);
+    console.log("- Total tokens: " + response.usage?.total_tokens);
     console.log("\n");
 }
 
 // ============================================
 // EXAMPLE 7: Model Comparison
 // ============================================
-async function modelComparison() {
+async function modelComparison(): Promise<void> {
     console.log("--- Example 7: Different Models ---");
 
     const prompt = "What's 25 * 47?";
@@ -183,7 +184,7 @@ async function modelComparison() {
 // ============================================
 // Run all examples
 // ============================================
-async function main() {
+async function main(): Promise<void> {
     try {
         await basicCompletion();
         await systemPromptExample();
@@ -195,8 +196,9 @@ async function main() {
 
         console.log("=== All examples completed! ===");
     } catch (error) {
-        console.error("Error:", error.message);
-        if (error.message.includes('API key')) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.error("Error:", message);
+        if (message.includes('API key')) {
             console.error("\nMake sure to set your OPENAI_API_KEY in a .env file");
         }
     }

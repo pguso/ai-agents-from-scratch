@@ -7,11 +7,20 @@
  * the user message is the query, and cosine similarity is retrieval.
  *
  * Run:
- *   node examples/15_tool-routing-embeddings/tool-routing-embeddings.js
+ *   npx tsx examples/15_tool-routing-embeddings/tool-routing-embeddings.ts
  */
-import { defineChatSessionFunction, getLlama, LlamaChatSession, QwenChatWrapper } from "node-llama-cpp";
+import {
+    defineChatSessionFunction,
+    getLlama,
+    LlamaChatSession,
+    QwenChatWrapper,
+    type ChatSessionModelFunctions,
+    type LlamaEmbedding
+} from "node-llama-cpp";
 import { fileURLToPath } from "url";
 import path from "path";
+import { writeToolRoutingVisualization } from "../../helper/visualization-writers.ts";
+import type { RoutingLogEntry } from "../../helper/visualization-writers.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const debug = false;
@@ -20,18 +29,33 @@ const MODELS_DIR = path.join(__dirname, "..", "..", "models");
 const CHAT_MODEL_PATH = path.join(MODELS_DIR, "Qwen3-1.7B-Q8_0.gguf");
 const EMBED_MODEL_PATH = path.join(MODELS_DIR, "bge-small-en-v1.5-q8_0.gguf");
 
-/** @typedef {{ toolKey: string, exemplarText: string, embedding: import("node-llama-cpp").LlamaEmbedding }} ExemplarRow */
+/** One exemplar phrase for a tool, as written in EXEMPLARS below */
+interface Exemplar {
+    toolKey: string;
+    text: string;
+}
+
+/** An exemplar together with its pre-computed embedding vector */
+interface ExemplarRow {
+    toolKey: string;
+    exemplarText: string;
+    embedding: LlamaEmbedding;
+}
+
+/** Options for one routing run */
+interface RoutingOptions {
+    retrievalK: number;
+    alwaysInclude?: ReadonlySet<string>;
+    label: string;
+}
 
 /**
  * Compute the max cosine similarity between the query and every exemplar for each tool.
  * Using max (not mean) means a single strong exemplar match keeps a tool competitive.
- * @param {import("node-llama-cpp").LlamaEmbedding} queryEmbedding
- * @param {ExemplarRow[]} exemplarRows
- * @returns {Map<string, number>} toolKey → highest cosine similarity
+ * @returns toolKey → highest cosine similarity
  */
-function scoreTools(queryEmbedding, exemplarRows) {
-    /** @type {Map<string, number>} */
-    const maxByTool = new Map();
+function scoreTools(queryEmbedding: LlamaEmbedding, exemplarRows: ExemplarRow[]): Map<string, number> {
+    const maxByTool = new Map<string, number>();
     for (const row of exemplarRows) {
         const sim = queryEmbedding.calculateCosineSimilarity(row.embedding);
         const prev = maxByTool.get(row.toolKey) ?? -Infinity;
@@ -43,12 +67,11 @@ function scoreTools(queryEmbedding, exemplarRows) {
 /**
  * Select which tool keys to expose: top-k by score plus the always-include set.
  * Always-include tools do not consume a retrieval slot.
- * @param {Map<string, number>} scores from scoreTools()
- * @param {number} k tools to retrieve by similarity
- * @param {ReadonlySet<string>} alwaysInclude tool keys merged unconditionally
- * @returns {Set<string>}
+ * @param scores from scoreTools()
+ * @param k tools to retrieve by similarity
+ * @param alwaysInclude tool keys merged unconditionally
  */
-function selectToolKeys(scores, k, alwaysInclude) {
+function selectToolKeys(scores: Map<string, number>, k: number, alwaysInclude: ReadonlySet<string>): Set<string> {
     const ranked = [...scores.entries()].sort((a, b) => b[1] - a[1]).map(([key]) => key);
     const out = new Set(alwaysInclude);
     for (const key of ranked) {
@@ -59,13 +82,8 @@ function selectToolKeys(scores, k, alwaysInclude) {
     return out;
 }
 
-/**
- * @param {ReadonlySet<string>} keys
- * @param {Record<string, ReturnType<typeof defineChatSessionFunction>>} allFns
- */
-function pickFunctions(keys, allFns) {
-    /** @type {Record<string, ReturnType<typeof defineChatSessionFunction>>} */
-    const functions = {};
+function pickFunctions(keys: ReadonlySet<string>, allFns: ChatSessionModelFunctions): ChatSessionModelFunctions {
+    const functions: Record<string, ChatSessionModelFunctions[string]> = {};
     for (const key of keys) {
         const fn = allFns[key];
         if (!fn) throw new Error(`Unknown tool key: ${key}`);
@@ -76,15 +94,19 @@ function pickFunctions(keys, allFns) {
 
 // ─── Tool catalog (12 IT helpdesk tools) ────────────────────────────────────
 
+// node-llama-cpp treats every property in `properties` as required (the `required`
+// list has no effect), so the model always fills every parameter. An optional
+// parameter is therefore declared nullable, and the handler swaps null for its default.
 const checkNetworkConnectivity = defineChatSessionFunction({
     description: "Run a network connectivity diagnostic: ping test, packet loss, latency to a target host.",
     params: {
         type: "object",
         properties: {
-            target: { type: "string", description: "IP or hostname to test (default: 8.8.8.8)" },
+            target: { type: ["string", "null"], description: "IP or hostname to test, or null for 8.8.8.8" },
         },
     },
-    async handler({ target = "8.8.8.8" } = {}) {
+    async handler(params) {
+        const target = params.target ?? "8.8.8.8";
         return JSON.stringify({ target, ping_ms: 24, packet_loss_pct: 0, dns_resolution: "ok", status: "connected" });
     },
 });
@@ -93,9 +115,10 @@ const checkVPNStatus = defineChatSessionFunction({
     description: "Check VPN client status, the active profile, and tunnel health for a user.",
     params: {
         type: "object",
-        properties: { username: { type: "string", description: "Username to look up (optional)" } },
+        properties: { username: { type: ["string", "null"], description: "Username to look up, or null for the current user" } },
     },
-    async handler({ username = "current_user" } = {}) {
+    async handler(params) {
+        const username = params.username ?? "current_user";
         return JSON.stringify({
             username,
             vpn_client: "Cisco AnyConnect 4.10",
@@ -112,11 +135,13 @@ const getSystemLogs = defineChatSessionFunction({
     params: {
         type: "object",
         properties: {
-            severity: { type: "string", description: "'error', 'warning', or 'info' (default: 'error')" },
-            last_hours: { type: "number", description: "Hours of history to fetch (default: 24)" },
+            severity: { type: ["string", "null"], description: "'error', 'warning', or 'info', or null for 'error'" },
+            last_hours: { type: ["number", "null"], description: "Hours of history to fetch, or null for 24" },
         },
     },
-    async handler({ severity = "error", last_hours = 24 } = {}) {
+    async handler(params) {
+        const severity = params.severity ?? "error";
+        const last_hours = params.last_hours ?? 24;
         return JSON.stringify({
             severity,
             last_hours,
@@ -148,9 +173,10 @@ const getInstalledSoftware = defineChatSessionFunction({
     description: "List installed applications and their current version numbers.",
     params: {
         type: "object",
-        properties: { filter: { type: "string", description: "Optional name filter (e.g. 'Microsoft')" } },
+        properties: { filter: { type: ["string", "null"], description: "Name filter (e.g. 'Microsoft'), or null for all" } },
     },
-    async handler({ filter = "" } = {}) {
+    async handler(params) {
+        const filter = params.filter ?? "";
         const all = [
             { name: "Microsoft 365", version: "16.0.17231.20194" },
             { name: "Google Chrome", version: "124.0.6367.82" },
@@ -189,11 +215,13 @@ const resetPassword = defineChatSessionFunction({
         type: "object",
         properties: {
             username: { type: "string", description: "Username or email" },
-            method: { type: "string", description: "'email' or 'sms' (default: 'email')" },
+            method: { type: ["string", "null"], description: "'email' or 'sms', or null for 'email'" },
         },
-        required: ["username"],
+        required: ["username", "method"],
     },
-    async handler({ username, method = "email" }) {
+    async handler(params) {
+        const { username } = params;
+        const method = params.method ?? "email";
         return JSON.stringify({
             username,
             reset_initiated: true,
@@ -213,7 +241,7 @@ const runDiagnostic = defineChatSessionFunction({
         required: ["test"],
     },
     async handler({ test }) {
-        const results = {
+        const results: Record<string, Record<string, unknown>> = {
             memory: { passed: true, errors: 0, tested_mb: 16384 },
             gpu: { passed: false, driver: "nvlddmkm.sys", recommendation: "Update or roll back GPU driver" },
             startup: { passed: true, boot_time_s: 38, top_slow: ["antivirus_service (12s)", "teams_updater (8s)"] },
@@ -302,7 +330,7 @@ const escalateToSpecialist = defineChatSessionFunction({
     },
 });
 
-const allFunctions = {
+const allFunctions: ChatSessionModelFunctions = {
     checkNetworkConnectivity,
     checkVPNStatus,
     getSystemLogs,
@@ -321,7 +349,7 @@ const allFunctions = {
 // Short paraphrased intents per tool - deliberately different from the demo prompts
 // so routing demonstrates semantic generalization rather than near-duplicate recall.
 
-const EXEMPLARS = [
+const EXEMPLARS: Exemplar[] = [
     { toolKey: "checkNetworkConnectivity", text: "browser not loading any sites, ethernet or wifi down" },
     { toolKey: "checkNetworkConnectivity", text: "ping test to verify DNS and packet loss to the gateway" },
     { toolKey: "checkNetworkConnectivity", text: "internet completely unresponsive on this workstation" },
@@ -422,8 +450,7 @@ const embedContext = await embedModel.createEmbeddingContext();
 // ─── Pre-compute exemplar embeddings ─────────────────────────────────────────
 
 console.log(`Embedding ${EXEMPLARS.length} exemplars with ${EMBED_MODEL_PATH.split("/").pop()} …`);
-/** @type {ExemplarRow[]} */
-const exemplarRows = [];
+const exemplarRows: ExemplarRow[] = [];
 for (const { toolKey, text } of EXEMPLARS) {
     const embedding = await embedContext.getEmbeddingFor(text);
     exemplarRows.push({ toolKey, exemplarText: text, embedding });
@@ -433,11 +460,9 @@ console.log(`Indexed ${exemplarRows.length} exemplars across ${allKeys.length} t
 
 // ─── Routing runner ───────────────────────────────────────────────────────────
 
-/**
- * @param {string} userPrompt
- * @param {{ retrievalK: number, alwaysInclude?: ReadonlySet<string>, label: string }} opts
- */
-async function runWithRouting(userPrompt, opts) {
+const routingLog: RoutingLogEntry[] = [];
+
+async function runWithRouting(userPrompt: string, opts: RoutingOptions): Promise<void> {
     const { retrievalK, alwaysInclude = new Set(), label } = opts;
     console.log("─".repeat(72));
     console.log(`Case: ${label}`);
@@ -471,6 +496,16 @@ async function runWithRouting(userPrompt, opts) {
     console.log();
 
     session.resetChatHistory();
+
+    routingLog.push({
+        label,
+        userPrompt,
+        scores: Object.fromEntries(scores),
+        selectedKeys: selectedList,
+        alwaysInclude: [...alwaysInclude],
+        retrievalK,
+        answer: trimmed,
+    });
 }
 
 // ─── Demo cases ───────────────────────────────────────────────────────────────
@@ -505,6 +540,8 @@ await runWithRouting(DEMO_VPN_AND_LOCKED_K1, {
     alwaysInclude: new Set(["getUserAccount"]),
     label: "Dual intent - same query, k=1 + pinned getUserAccount: both intents covered",
 });
+
+writeToolRoutingVisualization(__dirname, { allKeys, routingLog });
 
 // ─── Disposal ─────────────────────────────────────────────────────────────────
 

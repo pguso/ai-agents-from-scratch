@@ -214,7 +214,7 @@ Agent:
 ### 1. Explicit Pattern Enforcement
 
 Force the LLM to follow structure:
-```javascript
+```typescript
 systemPrompt: `CRITICAL: Follow this EXACT pattern:
 Thought: [reasoning]
 Action: [tool call]
@@ -226,14 +226,14 @@ Answer: [final answer]`
 ### 2. Iteration Control
 
 Prevent infinite loops:
-```javascript
+```typescript
 maxIterations = 10  // Safety limit
 ```
 
 ### 3. Streaming Output
 
 Show progress in real-time:
-```javascript
+```typescript
 onTextChunk: (chunk) => {
     process.stdout.write(chunk);
 }
@@ -242,9 +242,10 @@ onTextChunk: (chunk) => {
 ### 4. Answer Detection
 
 Know when to stop:
-```javascript
-if (response.includes("Answer:")) {
-    return fullResponse;  // Done!
+```typescript
+const finalAnswer = response.match(/^\s*Answer:\s*(.+)$/im);
+if (finalAnswer) {
+    return finalAnswer[1].trim();  // Done!
 }
 ```
 

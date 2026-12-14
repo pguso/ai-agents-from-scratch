@@ -1,15 +1,15 @@
-# Code Explanation: simple-agent.js
+# Code Explanation: simple-agent.ts
 
 This file demonstrates **function calling** - the core feature that transforms an LLM from a text generator into an agent that can take actions using tools.
 
 ## Step-by-Step Code Breakdown
 
 ### 1. Import and Setup (Lines 1-7)
-```javascript
+```typescript
 import {defineChatSessionFunction, getLlama, LlamaChatSession} from "node-llama-cpp";
 import {fileURLToPath} from "url";
 import path from "path";
-import {PromptDebugger} from "../helper/prompt-debugger.js";
+import {PromptDebugger} from "../../helper/prompt-debugger.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const debug = false;
@@ -19,7 +19,7 @@ const debug = false;
 - **debug**: Controls verbose logging
 
 ### 2. Initialize and Load Model (Lines 9-17)
-```javascript
+```typescript
 const llama = await getLlama({debug});
 const model = await llama.loadModel({
     modelPath: path.join(
@@ -35,7 +35,7 @@ const context = await model.createContext({contextSize: 2000});
 - Sets context size to 2000 tokens explicitly
 
 ### 3. System Prompt for Time Conversion (Lines 20-23)
-```javascript
+```typescript
 const systemPrompt = `You are a professional chronologist who standardizes time representations across different systems.
     
 Always convert times from 12-hour format (e.g., "1:46:36 PM") to 24-hour format (e.g., "13:46") without seconds 
@@ -48,7 +48,7 @@ before returning them.`;
 - Ensures consistency in time representation
 
 ### 4. Create Session (Lines 25-28)
-```javascript
+```typescript
 const session = new LlamaChatSession({
     contextSequence: context.getSequence(),
     systemPrompt,
@@ -57,14 +57,14 @@ const session = new LlamaChatSession({
 Standard session with system prompt.
 
 ### 5. Define a Tool Function (Lines 30-39)
-```javascript
+```typescript
 const getCurrentTime = defineChatSessionFunction({
     description: "Get the current time",
     params: {
         type: "object",
         properties: {}
     },
-    async handler() {
+    async handler(): Promise<string> {
         return new Date().toLocaleTimeString();
     }
 });
@@ -103,7 +103,7 @@ const getCurrentTime = defineChatSessionFunction({
 ```
 
 ### 6. Register Functions (Line 41)
-```javascript
+```typescript
 const functions = {getCurrentTime};
 ```
 - Creates object with all available functions
@@ -111,13 +111,13 @@ const functions = {getCurrentTime};
 - LLM can choose which function(s) to call
 
 ### 7. Define User Prompt (Line 42)
-```javascript
+```typescript
 const prompt = `What time is it right now?`;
 ```
 A question that requires using the tool.
 
 ### 8. Execute with Functions (Line 45)
-```javascript
+```typescript
 const a1 = await session.prompt(prompt, {functions});
 console.log("AI: " + a1);
 ```
@@ -126,7 +126,7 @@ console.log("AI: " + a1);
 - Response includes tool result processed by LLM
 
 ### 9. Debug Prompt Context (Lines 49-55)
-```javascript
+```typescript
 const promptDebugger = new PromptDebugger({
     outputDir: './logs',
     filename: 'qwen_prompts.txt',
@@ -143,7 +143,7 @@ await promptDebugger.debugContextState({session, model});
 - Writes to `./logs/qwen_prompts_[timestamp].txt`
 
 ### 10. Cleanup (Lines 58-61)
-```javascript
+```typescript
 session.dispose()
 context.dispose()
 model.dispose()
@@ -167,7 +167,7 @@ LLM → Text only        LLM → Can take actions
 
 ### 2. Function Definition Pattern
 
-```javascript
+```typescript
 defineChatSessionFunction({
     description: "What the function does",  // LLM reads this
     params: {                               // Expected parameters
@@ -190,7 +190,7 @@ defineChatSessionFunction({
 ### 3. JSON Schema for Parameters
 
 Uses standard JSON Schema:
-```javascript
+```typescript
 // No parameters
 properties: {}
 
@@ -238,7 +238,7 @@ User: "What time is it?"
 ## Use Cases
 
 ### 1. Information Retrieval
-```javascript
+```typescript
 const getWeather = defineChatSessionFunction({
     description: "Get weather for a city",
     params: {
@@ -254,7 +254,7 @@ const getWeather = defineChatSessionFunction({
 ```
 
 ### 2. Calculations
-```javascript
+```typescript
 const calculate = defineChatSessionFunction({
     description: "Perform arithmetic calculation",
     params: {
@@ -270,7 +270,7 @@ const calculate = defineChatSessionFunction({
 ```
 
 ### 3. Data Access
-```javascript
+```typescript
 const queryDatabase = defineChatSessionFunction({
     description: "Query user database",
     params: {
@@ -286,7 +286,7 @@ const queryDatabase = defineChatSessionFunction({
 ```
 
 ### 4. External APIs
-```javascript
+```typescript
 const searchWeb = defineChatSessionFunction({
     description: "Search the web",
     params: {

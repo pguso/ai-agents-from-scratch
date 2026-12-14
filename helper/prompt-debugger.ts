@@ -1,4 +1,10 @@
 import {LlamaText} from "node-llama-cpp";
+import type {
+    ChatHistoryItem,
+    ChatModelFunctions,
+    LlamaChatSession,
+    LlamaModel
+} from "node-llama-cpp";
 import path from "path";
 import fs from "fs/promises";
 
@@ -9,41 +15,90 @@ const OutputTypes = {
     EXACT_PROMPT: 'exactPrompt',
     CONTEXT_STATE: 'contextState',
     STRUCTURED: 'structured'
-};
+} as const;
+
+export type OutputType = typeof OutputTypes[keyof typeof OutputTypes];
+
+export interface PromptDebuggerOptions {
+    outputDir?: string;
+    filename?: string;
+    includeTimestamp?: boolean;
+    appendMode?: boolean;
+    outputTypes?: OutputType | OutputType[];
+}
+
+export interface ExactPromptParams {
+    session: LlamaChatSession;
+    prompt: string;
+    systemPrompt?: string;
+    functions?: ChatModelFunctions;
+}
+
+export interface ContextStateParams {
+    session: LlamaChatSession;
+    model: LlamaModel;
+}
+
+/** Everything any output type may need; each capture reads only its own part. */
+export type DebugParams = Partial<ExactPromptParams> & Partial<ContextStateParams>;
+
+export interface CapturedData {
+    timestamp: string;
+    exactPrompt?: string;
+    prompt?: string;
+    systemPrompt?: string;
+    functions?: string[];
+    contextState?: string;
+    contextTokenCount?: number;
+    structured?: LlamaText;
+    structuredTokenCount?: number;
+    tokenCount?: number;
+}
+
+function requireParam<T>(value: T | undefined, name: string): T {
+    if (value === undefined) {
+        throw new Error(`PromptDebugger: missing parameter "${name}"`);
+    }
+    return value;
+}
 
 /**
  * Helper class for debugging and logging LLM prompts
  */
 export class PromptDebugger {
-    constructor(options = {}) {
+    outputDir: string;
+    filename: string;
+    includeTimestamp: boolean;
+    appendMode: boolean;
+    outputTypes: OutputType[];
+
+    constructor(options: PromptDebuggerOptions = {}) {
         this.outputDir = options.outputDir || './';
-        this.filename = options.filename;
+        this.filename = options.filename ?? 'prompt_debug.txt';
         this.includeTimestamp = options.includeTimestamp ?? false;
         this.appendMode = options.appendMode ?? false;
-        // Configure which outputs to include
-        this.outputTypes = options.outputTypes || [OutputTypes.EXACT_PROMPT];
-        // Ensure outputTypes is always an array
-        if (!Array.isArray(this.outputTypes)) {
-            this.outputTypes = [this.outputTypes];
-        }
+        // Configure which outputs to include, always as an array
+        const outputTypes = options.outputTypes || [OutputTypes.EXACT_PROMPT];
+        this.outputTypes = Array.isArray(outputTypes) ? outputTypes : [outputTypes];
     }
 
     /**
      * Captures only the exact prompt (user input + system + functions)
-     * @param {Object} params
-     * @param {Object} params.session - The chat session
-     * @param {string} params.prompt - The user prompt
-     * @param {string} params.systemPrompt - System prompt (optional)
-     * @param {Object} params.functions - Available functions (optional)
-     * @returns {Object} The exact prompt data
+     * @param params.session - The chat session
+     * @param params.prompt - The user prompt
+     * @param params.systemPrompt - System prompt (optional)
+     * @param params.functions - Available functions (optional)
+     * @returns The exact prompt data
      */
-    captureExactPrompt(params) {
-        const { session, prompt, systemPrompt, functions } = params;
+    captureExactPrompt(params: DebugParams): CapturedData {
+        const session = requireParam(params.session, 'session');
+        const prompt = requireParam(params.prompt, 'prompt');
+        const { systemPrompt, functions } = params;
 
         const chatWrapper = session.chatWrapper;
 
         // Build minimal history for exact prompt
-        const history = [{ type: 'user', text: prompt }];
+        const history: ChatHistoryItem[] = [{ type: 'user', text: prompt }];
 
         if (systemPrompt) {
             history.unshift({ type: 'system', text: systemPrompt });
@@ -52,8 +107,7 @@ export class PromptDebugger {
         // Generate the context state with just the current prompt
         const state = chatWrapper.generateContextState({
             chatHistory: history,
-            availableFunctions: functions,
-            systemPrompt: systemPrompt
+            availableFunctions: functions
         });
 
         const formattedPrompt = state.contextText.toString();
@@ -69,13 +123,13 @@ export class PromptDebugger {
 
     /**
      * Captures the full context state (includes assistant responses)
-     * @param {Object} params
-     * @param {Object} params.session - The chat session
-     * @param {Object} params.model - The loaded model
-     * @returns {Object} The context state data
+     * @param params.session - The chat session
+     * @param params.model - The loaded model
+     * @returns The context state data
      */
-    captureContextState(params) {
-        const { session, model } = params;
+    captureContextState(params: DebugParams): CapturedData {
+        const session = requireParam(params.session, 'session');
+        const model = requireParam(params.model, 'model');
 
         // Get the actual context from the session after responses
         const contextState = model.detokenize(session.sequence.contextTokens, true);
@@ -89,13 +143,13 @@ export class PromptDebugger {
 
     /**
      * Captures the structured token representation
-     * @param {Object} params
-     * @param {Object} params.session - The chat session
-     * @param {Object} params.model - The loaded model
-     * @returns {Object} The structured token data
+     * @param params.session - The chat session
+     * @param params.model - The loaded model
+     * @returns The structured token data
      */
-    captureStructured(params) {
-        const { session, model } = params;
+    captureStructured(params: DebugParams): CapturedData {
+        const session = requireParam(params.session, 'session');
+        const model = requireParam(params.model, 'model');
 
         const structured = LlamaText.fromTokens(model.tokenizer, session.sequence.contextTokens);
 
@@ -108,11 +162,11 @@ export class PromptDebugger {
 
     /**
      * Captures all configured output types
-     * @param {Object} params - Contains all possible parameters
-     * @returns {Object} Combined captured data based on configuration
+     * @param params - Contains all possible parameters
+     * @returns Combined captured data based on configuration
      */
-    captureAll(params) {
-        const result = {
+    captureAll(params: DebugParams): CapturedData {
+        const result: CapturedData = {
             timestamp: new Date().toISOString()
         };
 
@@ -141,10 +195,10 @@ export class PromptDebugger {
 
     /**
      * Formats the captured data based on configuration
-     * @param {Object} capturedData - Data from capture methods
-     * @returns {string} Formatted output
+     * @param capturedData - Data from capture methods
+     * @returns Formatted output
      */
-    formatOutput(capturedData) {
+    formatOutput(capturedData: CapturedData): string {
         let output = `\n========== PROMPT DEBUG OUTPUT ==========\n`;
         output += `Timestamp: ${capturedData.timestamp}\n`;
 
@@ -187,10 +241,10 @@ export class PromptDebugger {
 
     /**
      * Saves data to file
-     * @param {Object} capturedData - Data to save
-     * @param {null} customFilename - Optional custom filename
+     * @param capturedData - Data to save
+     * @param customFilename - Optional custom filename
      */
-    async saveToFile(capturedData, customFilename = null) {
+    async saveToFile(capturedData: CapturedData, customFilename: string | null = null): Promise<string> {
         const content = this.formatOutput(capturedData);
 
         let filename = customFilename || this.filename;
@@ -216,10 +270,10 @@ export class PromptDebugger {
 
     /**
      * Debug exact prompt only - minimal params needed
-     * @param {Object} params - session, prompt, systemPrompt (optional), functions (optional)
+     * @param params - session, prompt, systemPrompt (optional), functions (optional)
      * @param customFilename
      */
-    async debugExactPrompt(params, customFilename = null) {
+    async debugExactPrompt(params: ExactPromptParams, customFilename: string | null = null) {
         const oldOutputTypes = this.outputTypes;
         this.outputTypes = [OutputTypes.EXACT_PROMPT];
         const capturedData = this.captureAll(params);
@@ -230,10 +284,10 @@ export class PromptDebugger {
 
     /**
      * Debug context state only - needs session and model
-     * @param {Object} params - session, model
+     * @param params - session, model
      * @param customFilename
      */
-    async debugContextState(params, customFilename = null) {
+    async debugContextState(params: ContextStateParams, customFilename: string | null = null) {
         const oldOutputTypes = this.outputTypes;
         this.outputTypes = [OutputTypes.CONTEXT_STATE];
         const capturedData = this.captureAll(params);
@@ -244,10 +298,10 @@ export class PromptDebugger {
 
     /**
      * Debug structured only - needs session and model
-     * @param {Object} params - session, model
+     * @param params - session, model
      * @param customFilename
      */
-    async debugStructured(params, customFilename = null) {
+    async debugStructured(params: ContextStateParams, customFilename: string | null = null) {
         const oldOutputTypes = this.outputTypes;
         this.outputTypes = [OutputTypes.STRUCTURED];
         const capturedData = this.captureAll(params);
@@ -258,10 +312,9 @@ export class PromptDebugger {
 
     /**
      * Debug with configured output types
-     * @param {Object} params - All parameters (session, model, prompt, etc.)
-     * @param customFilename
+     * @param params - All parameters (session, model, prompt, etc.)
      */
-    async debug(params, customFilename = null) {
+    async debug(params: DebugParams) {
         const capturedData = this.captureAll(params);
         //const filepath = await this.saveToFile(capturedData, customFilename);
         return { capturedData };
@@ -269,9 +322,9 @@ export class PromptDebugger {
 
     /**
      * Log to console only
-     * @param {Object} params - Parameters based on configured output types
+     * @param params - Parameters based on configured output types
      */
-    logToConsole(params) {
+    logToConsole(params: DebugParams): CapturedData {
         const capturedData = this.captureAll(params);
         console.log(this.formatOutput(capturedData));
         return capturedData;
@@ -280,7 +333,7 @@ export class PromptDebugger {
     /**
      * Log exact prompt to console
      */
-    logExactPrompt(params) {
+    logExactPrompt(params: ExactPromptParams): CapturedData {
         const capturedData = this.captureExactPrompt(params);
         console.log(this.formatOutput(capturedData));
         return capturedData;
@@ -289,7 +342,7 @@ export class PromptDebugger {
     /**
      * Log context state to console
      */
-    logContextState(params) {
+    logContextState(params: ContextStateParams): CapturedData {
         const capturedData = this.captureContextState(params);
         console.log(this.formatOutput(capturedData));
         return capturedData;
@@ -298,7 +351,7 @@ export class PromptDebugger {
     /**
      * Log structured to console
      */
-    logStructured(params) {
+    logStructured(params: ContextStateParams): CapturedData {
         const capturedData = this.captureStructured(params);
         console.log(this.formatOutput(capturedData));
         return capturedData;
@@ -308,7 +361,7 @@ export class PromptDebugger {
 /**
  * Quick function to debug exact prompt only
  */
-async function debugExactPrompt(params, options = {}) {
+export async function debugExactPrompt(params: DebugParams, options: PromptDebuggerOptions = {}) {
     const promptDebugger = new PromptDebugger({
         ...options,
         outputTypes: [OutputTypes.EXACT_PROMPT]
@@ -319,7 +372,7 @@ async function debugExactPrompt(params, options = {}) {
 /**
  * Quick function to debug context state only
  */
-async function debugContextState(params, options = {}) {
+export async function debugContextState(params: DebugParams, options: PromptDebuggerOptions = {}) {
     const promptDebugger = new PromptDebugger({
         ...options,
         outputTypes: [OutputTypes.CONTEXT_STATE]
@@ -330,7 +383,7 @@ async function debugContextState(params, options = {}) {
 /**
  * Quick function to debug structured only
  */
-async function debugStructured(params, options = {}) {
+export async function debugStructured(params: DebugParams, options: PromptDebuggerOptions = {}) {
     const promptDebugger = new PromptDebugger({
         ...options,
         outputTypes: [OutputTypes.STRUCTURED]
@@ -341,7 +394,7 @@ async function debugStructured(params, options = {}) {
 /**
  * Quick function to debug all outputs
  */
-async function debugAll(params, options = {}) {
+export async function debugAll(params: DebugParams, options: PromptDebuggerOptions = {}) {
     const promptDebugger = new PromptDebugger({
         ...options,
         outputTypes: [OutputTypes.EXACT_PROMPT, OutputTypes.CONTEXT_STATE, OutputTypes.STRUCTURED]

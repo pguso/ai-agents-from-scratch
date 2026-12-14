@@ -33,7 +33,7 @@ This is agency - the ability to DO, not just SAY.
 ## How It Works
 
 ### 1. Function Definition
-```javascript
+```typescript
 getCurrentTime = {
   description: "Get the current time",
   handler: () => new Date().toLocaleTimeString()

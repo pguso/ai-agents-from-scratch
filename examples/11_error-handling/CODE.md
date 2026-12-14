@@ -1,8 +1,8 @@
-# Code Explanation: error-handling.js
+# Code Explanation: error-handling.ts
 
 This file demonstrates **comprehensive error handling for agent-style programs**: a typed error taxonomy, timeouts and retries with backoff, simulated tool failures, **degraded mode** when the LLM path fails, and **`AgentWorkflowError`** when orchestration breaks. It runs locally with **`node-llama-cpp`** and a GGUF model (same stack as the other agent examples).
 
-**Run:** `node examples/11_error-handling/error-handling.js`
+**Run:** `npx tsx examples/11_error-handling/error-handling.ts`
 
 ---
 
@@ -10,7 +10,7 @@ This file demonstrates **comprehensive error handling for agent-style programs**
 
 ### 1. Imports 
 
-```javascript
+```typescript
 import crypto from "node:crypto";
 import { defineChatSessionFunction, getLlama, LlamaChatSession } from "node-llama-cpp";
 import { fileURLToPath } from "url";
@@ -26,7 +26,7 @@ import path from "path";
 
 ### 2. Error taxonomy 
 
-```javascript
+```typescript
 class AppError extends Error { /* code, userMessage, retryable, details, cause */ }
 class ValidationError extends AppError { /* VALIDATION_ERROR */ }
 class LLMCallError extends AppError { /* LLM_CALL_FAILED; optional model */ }
@@ -51,7 +51,21 @@ Simple `Promise`-based delay. Used by **`withRetries`** between attempts and ins
 
 **`Promise.race`** between the real work and a timer. On timeout, rejects with an **`AppError`** with code **`TIMEOUT`**, **`retryable: true`**, and **`details: { label, ms }`**. The timer is cleared in **`finally`**.
 
-**Why it matters:** Every LLM or tool call that could hang should be bounded so the agent can recover instead of stalling forever.
+The work is passed as a function that receives an **`AbortSignal`**, and the signal fires on timeout:
+
+```typescript
+await withTimeout(
+  (signal) => session.prompt(prompt, { functions, maxTokens: 1000, budgets: { thoughtTokens: 400 }, signal }),
+  timeoutMs,
+  "LLM prompt",
+);
+```
+
+A race alone only stops *waiting* - the losing promise keeps running. `LlamaChatSession` runs one prompt at a time, so without the signal the retry would queue behind the timed-out generation until it used up its `maxTokens`, and that stale exchange would land in the chat history. With the signal, the timed-out prompt stops and frees the session for the retry.
+
+`budgets.thoughtTokens` caps how long Qwen3 may think before answering. Without it, the thinking can use up all of `maxTokens` and the prompt returns an empty string - which this example would then report as `LLM returned empty output` and push into degraded mode.
+
+**Why it matters:** Every LLM or tool call that could hang should be bounded so the agent can recover instead of stalling forever - and a timeout should cancel the work, not just abandon it.
 
 ---
 
@@ -103,7 +117,7 @@ When an **`AgentWorkflowError`** is caught, prints a bordered block to **stderr*
 
 ### 12. `SIMULATION` and fake tools 
 
-```javascript
+```typescript
 const SIMULATION = {
   forceNotFound: new Set(["u_999"]),
   forcePrimaryAndFallbackFail: new Set(["u_777"]),
@@ -118,7 +132,7 @@ const SIMULATION = {
 
 ### 13. Initialize model and session 
 
-Same pattern as **`simple-agent.js`**: **`getLlama`**, **`loadModel`** (path to **`models/Qwen3-1.7B-Q8_0.gguf`**), **`createContext`**, **`LlamaChatSession`** with a **system prompt** that tells the model it can fetch users via tools.
+Same pattern as **`simple-agent.ts`**: **`getLlama`**, **`loadModel`** (path to **`models/Qwen3-1.7B-Q8_0.gguf`**), **`createContext`**, **`LlamaChatSession`** with a **system prompt** that tells the model it can fetch users via tools.
 
 ---
 

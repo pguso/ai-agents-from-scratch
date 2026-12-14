@@ -321,7 +321,7 @@ if (vramExceeded) {
 ```
 
 ### 4. Handle Errors Properly
-```javascript
+```typescript
 try {
     const results = await Promise.all([...]);
 } catch (error) {

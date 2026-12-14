@@ -122,7 +122,7 @@ Constraints: "ONLY translated text, no explanation"
 ### Comparison Study
 
 **Minimal System Prompt:**
-```javascript
+```typescript
 systemPrompt: "Translate to German"
 ```
 
@@ -133,7 +133,7 @@ systemPrompt: "Translate to German"
 - Extra conversational text
 
 **Detailed System Prompt (this example):**
-```javascript
+```typescript
 systemPrompt: `You are a professional translator...
 - Rule 1: Preserve technical accuracy
 - Rule 2: Use idiomatic German
@@ -288,13 +288,13 @@ The wrapper ensures the model understands which part is the system prompt, which
 ## Evolution Path
 
 ```
-1. Basic Prompting           (intro.js)
+1. Basic Prompting           (intro.ts)
        ↓
-2. System Prompts            (translation.js) ← You are here
+2. System Prompts            (translation.ts) ← You are here
        ↓
-3. System Prompts + Tools    (simple-agent.js)
+3. System Prompts + Tools    (simple-agent.ts)
        ↓
-4. Multi-turn reasoning      (react-agent.js)
+4. Multi-turn reasoning      (react-agent.ts)
        ↓
 5. Full Agent Systems
 ```

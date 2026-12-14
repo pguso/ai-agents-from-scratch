@@ -1,11 +1,11 @@
-# Code Explanation: think.js
+# Code Explanation: think.ts
 
 This file demonstrates using system prompts for **logical reasoning** and **quantitative problem-solving**, showing how to configure an LLM as a specialized reasoning agent.
 
 ## Step-by-Step Code Breakdown
 
 ### 1. Import and Setup (Lines 1-8)
-```javascript
+```typescript
 import {
     getLlama,
     LlamaChatSession,
@@ -19,7 +19,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 - Path setup for locating the model file
 
 ### 2. Initialize and Load Model (Lines 10-18)
-```javascript
+```typescript
 const llama = await getLlama();
 const model = await llama.loadModel({
     modelPath: path.join(
@@ -35,7 +35,7 @@ const model = await llama.loadModel({
 - Q6_K quantization provides a balance between size and quality
 
 ### 3. Define the System Prompt (Lines 19-24)
-```javascript
+```typescript
 const systemPrompt = `You are an expert logical and quantitative reasoner.
     Your goal is to analyze real-world word problems involving families, quantities, averages, and relationships 
     between entities, and compute the exact numeric answer.
@@ -66,7 +66,7 @@ The prompt is designed for the specific problem type:
 - Needs arithmetic calculation
 
 ### 4. Create Context and Session (Lines 25-29)
-```javascript
+```typescript
 const context = await model.createContext();
 const session = new LlamaChatSession({
     contextSequence: context.getSequence(),
@@ -78,7 +78,7 @@ const session = new LlamaChatSession({
 - No chat wrapper needed (using model's default format)
 
 ### 5. The Complex Word Problem (Lines 31-40)
-```javascript
+```typescript
 const prompt = `My family reunion is this week, and I was assigned the mashed potatoes to bring. 
 The attendees include my married mother and father, my twin brother and his family, my aunt and her family, my grandma 
 and her brother, her brother's daughter, and his daughter's family. All the adults but me have been married, and no one 
@@ -100,10 +100,13 @@ How many whole bags of potatoes do I need?
 - Brother's 2 kids (2)
 - Aunt + spouse (2)
 - Aunt's 1 kid (1)
-- Grandma (1)
-- Grandma's brother + spouse (2)
+- Grandma (1) - grandpa passed away
+- Grandma's brother (1) - his wife, grandma's sister-in-law, passed away
 - Brother's daughter + spouse (2)
 - Their 3 kids (3, but don't eat carbs)
+
+That is 11 adults and 6 kids, of whom 3 eat potatoes:
+11 × 1.5 + 3 × 0.5 = 18 potatoes → 18 × 0.5 lb = 9 lb → **2 bags** (5 lb each).
 
 **Calculations needed:**
 1. Count total adults
@@ -120,7 +123,7 @@ How many whole bags of potatoes do I need?
 - Unit conversions (potatoes → pounds → bags)
 
 ### 6. Execute and Display (Lines 42-43)
-```javascript
+```typescript
 const answer = await session.prompt(prompt);
 console.log(`AI: ${answer}`);
 ```
@@ -129,7 +132,7 @@ console.log(`AI: ${answer}`);
 - Outputs just the final number (based on system prompt)
 
 ### 7. Cleanup (Lines 45-48)
-```javascript
+```typescript
 session.dispose()
 context.dispose()
 model.dispose()
@@ -159,12 +162,12 @@ Compare these approaches:
 AI: Let me work through this step by step.
 First, I'll count the adults...
 [lengthy explanation]
-So the answer is 3 bags.
+So the answer is 2 bags.
 ```
 
 **With constraint (this example):**
 ```
-AI: 3
+AI: 2
 ```
 
 ### 3. Problem Complexity Testing
@@ -236,7 +239,7 @@ Understanding how to prompt for reasoning is essential before adding:
 
 Running this script should output something like:
 ```
-AI: 3
+AI: 2
 ```
 
 The exact answer depends on the model's ability to:

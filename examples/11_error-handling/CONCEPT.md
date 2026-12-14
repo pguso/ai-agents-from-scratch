@@ -67,7 +67,7 @@ For **`AgentWorkflowError`**, the example also prints a **console banner** (step
 
 ### Deterministic demos and `SIMULATION`
 
-To keep teaching runs predictable, user ids **`u_999`** and **`u_777`** are driven by a small **`SIMULATION`** map (see `error-handling.js`):
+To keep teaching runs predictable, user ids **`u_999`** and **`u_777`** are driven by a small **`SIMULATION`** map (see `error-handling.ts`):
 
 - **`u_demo_workflow`** in the text triggers **`policy_guard`**.
 - **`SKIP_LLM_DEGRADED u_777`** skips the LLM, enters degraded mode, and uses **`u_777`** so primary and fallback both fail in a reproducible way.

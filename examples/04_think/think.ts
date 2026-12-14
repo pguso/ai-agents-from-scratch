@@ -43,7 +43,7 @@ How many whole bags of potatoes do I need?
 const answer = await session.prompt(prompt);
 console.log(`AI: ${answer}`);
 
-llama.dispose()
-model.dispose()
-context.dispose()
 session.dispose()
+context.dispose()
+model.dispose()
+llama.dispose()
