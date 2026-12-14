@@ -129,8 +129,8 @@ Atoms form a **directed acyclic graph (DAG)**:
 - Easy to visualize and debug
 
 ## State Management
-```javascript
-const state = {};
+```typescript
+const state: Record<number, number> = {};
 
 // After atom 1
 state[1] = 22;  // result of add(15, 7)

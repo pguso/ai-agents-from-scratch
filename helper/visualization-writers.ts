@@ -1,7 +1,55 @@
 import fs from "fs";
 import path from "path";
 
-export function writeToTMotivationVisualization(outputDir, { scored, winnerName, analysis }) {
+/** A scored hypothesis from the Tree-of-Thought example, as far as the visualization reads it. */
+export interface ScoredHypothesis {
+    hypothesis: { name: string };
+    score: number;
+}
+
+export interface ToTVisualizationInput {
+    scored: ScoredHypothesis[];
+    winnerName: string;
+    analysis: unknown;
+}
+
+/** The Graph-of-Thought example's graph, as far as the visualization reads it. */
+export interface GoTGraph {
+    nodes: Map<string, { id: string; type: string; content: unknown; score: number }>;
+    edges: Map<string, string[]>;
+}
+
+/** Each step of the Chain-of-Thought example; only serialized into the page. */
+export interface CoTVisualizationInput {
+    returnCase: { request_id?: string };
+    policy: unknown;
+    facts: unknown;
+    redFlags: unknown;
+    legitimacy: unknown;
+    policyResult: unknown;
+    decision: unknown;
+}
+
+/** One routed demo case from the tool-routing example. */
+export interface RoutingLogEntry {
+    label: string;
+    userPrompt: string;
+    scores: Record<string, number>;
+    selectedKeys: string[];
+    alwaysInclude: string[];
+    retrievalK: number;
+    answer: string;
+}
+
+export interface ToolRoutingVisualizationInput {
+    allKeys: string[];
+    routingLog: RoutingLogEntry[];
+}
+
+export function writeToTMotivationVisualization(
+    outputDir: string,
+    { scored, winnerName, analysis }: ToTVisualizationInput
+): void {
     const treeNodes = [
         { id: 0, parentId: null, depth: 0, thought: "Behavior input", lowerBound: 0, kept: true },
         ...scored.map((s, i) => ({
@@ -221,7 +269,7 @@ document.getElementById("summary").textContent = D.analysis.summary || "";
     console.log("Open with: open examples/12_tree-of-thought/visualization.html\n");
 }
 
-export function writeGoTMotivationVisualization(outputDir, graph, conclusion) {
+export function writeGoTMotivationVisualization(outputDir: string, graph: GoTGraph, conclusion: unknown): void {
     const nodes = [...graph.nodes.values()].map((n) => ({
         id: n.id,
         type: n.type,
@@ -472,9 +520,9 @@ for (const item of (D.conclusion.what_tot_missed || [])) {
 }
 
 export function writeCoTReturnVisualization(
-    outputDir,
-    { returnCase, policy, facts, redFlags, legitimacy, policyResult, decision }
-) {
+    outputDir: string,
+    { returnCase, policy, facts, redFlags, legitimacy, policyResult, decision }: CoTVisualizationInput
+): void {
     const data = JSON.stringify({
         returnCase,
         policy,
@@ -804,4 +852,211 @@ document.getElementById("reasoning").textContent = D.decision.decision_reasoning
     fs.writeFileSync(outPath, html, "utf8");
     console.log(`\nVisualization written -> ${outPath}`);
     console.log("Open with: open examples/14_chain-of-thought/visualization.html\n");
+}
+
+export function writeToolRoutingVisualization(
+    outputDir: string,
+    { allKeys, routingLog }: ToolRoutingVisualizationInput
+): void {
+    const data = JSON.stringify({ allKeys, routingLog });
+
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Tool Routing - Embedding Similarity</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, -apple-system, sans-serif; background: #0f1117; color: #e2e8f0; font-size: 14px; }
+  header { padding: 20px 28px 14px; border-bottom: 1px solid #1e2535; }
+  header h1 { font-size: 1.18rem; font-weight: 700; color: #f7fafc; }
+  header p { margin-top: 4px; font-size: .82rem; color: #94a3b8; }
+
+  .tabs {
+    display: flex; gap: 0; overflow-x: auto; border-bottom: 1px solid #1e2535; background: #0d1118;
+    padding: 0 28px; flex-shrink: 0;
+  }
+  .tab-btn {
+    padding: 10px 14px; font-size: .75rem; font-weight: 600; cursor: pointer;
+    border: none; background: transparent; color: #64748b;
+    border-bottom: 2px solid transparent; white-space: nowrap; line-height: 1.4;
+    transition: color .12s, border-color .12s;
+  }
+  .tab-btn:hover { color: #94a3b8; }
+  .tab-btn.active { color: #a5f3fc; border-bottom-color: #a5f3fc; }
+
+  .case-view { display: none; padding: 22px 28px 32px; }
+  .case-view.active { display: block; }
+
+  .query-card {
+    background: #141c2a; border: 1px solid #263352; border-radius: 8px;
+    padding: 13px 16px; margin-bottom: 18px;
+  }
+  .query-label { font-size: .65rem; text-transform: uppercase; letter-spacing: .08em; color: #64748b; margin-bottom: 6px; font-weight: 700; }
+  .query-text { font-size: .88rem; line-height: 1.6; color: #dbeafe; }
+
+  .meta-row {
+    display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; align-items: center;
+  }
+  .badge {
+    font-size: .68rem; font-weight: 600; padding: 3px 9px; border-radius: 99px;
+    border: 1px solid; line-height: 1.5; letter-spacing: .02em;
+  }
+  .badge.k { color: #fbbf24; border-color: #78350f; background: #1c1206; }
+  .badge.pin { color: #34d399; border-color: #064e3b; background: #05150f; }
+  .badge.tools { color: #a78bfa; border-color: #3b1d6e; background: #100c1f; }
+
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+
+  .panel { background: #141820; border: 1px solid #1e2535; border-radius: 8px; padding: 14px 16px; }
+  .panel-title {
+    font-size: .65rem; text-transform: uppercase; letter-spacing: .08em;
+    color: #64748b; font-weight: 700; margin-bottom: 12px;
+  }
+
+  /* Similarity bars */
+  .tool-row { margin-bottom: 9px; }
+  .tool-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 4px;
+  }
+  .tool-name {
+    font-size: .75rem; font-weight: 500;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .tool-score { font-size: .72rem; color: #94a3b8; font-variant-numeric: tabular-nums; }
+  .bar-track { height: 6px; background: #1e2535; border-radius: 3px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 3px; transition: width .3s; }
+  .bar-fill.selected { background: #10b981; }
+  .bar-fill.always { background: #3b82f6; }
+  .bar-fill.unselected { background: #334155; }
+  .tool-row.selected .tool-name { color: #6ee7b7; }
+  .tool-row.always .tool-name { color: #93c5fd; }
+  .tool-row.unselected { opacity: .55; }
+
+  .tick { font-size: .7rem; }
+  .tick.yes { color: #10b981; }
+  .tick.pin { color: #3b82f6; }
+  .tick.no { color: #475569; }
+
+  /* Answer panel */
+  .answer-text {
+    font-size: .84rem; line-height: 1.7; color: #cbd5e1; white-space: pre-wrap;
+  }
+  .answer-empty { font-size: .82rem; color: #475569; font-style: italic; }
+
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
+  .leg { display: flex; align-items: center; gap: 6px; font-size: .72rem; color: #94a3b8; }
+  .leg-dot { width: 10px; height: 10px; border-radius: 50%; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Tool Routing - Embedding Similarity</h1>
+  <p>Each case shows how cosine similarity against exemplar phrases selects a subset of the tool catalog.</p>
+</header>
+<div class="tabs" id="tabs"></div>
+<div id="cases"></div>
+
+<script>
+const D = ${data};
+
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+    .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+}
+
+const tabsEl = document.getElementById("tabs");
+const casesEl = document.getElementById("cases");
+
+D.routingLog.forEach((entry, idx) => {
+  // Tab button
+  const btn = document.createElement("button");
+  btn.className = "tab-btn" + (idx === 0 ? " active" : "");
+  const shortLabel = (idx + 1) + ". " + entry.label.replace(/\\(.*?\\)/g, "").replace(/-.*$/, "").trim().slice(0, 36);
+  btn.textContent = shortLabel;
+  btn.onclick = () => showCase(idx);
+  tabsEl.appendChild(btn);
+
+  // Case view
+  const view = document.createElement("div");
+  view.className = "case-view" + (idx === 0 ? " active" : "");
+  view.id = "case-" + idx;
+
+  const selectedSet = new Set(entry.selectedKeys);
+  const alwaysSet = new Set(entry.alwaysInclude);
+
+  // Sort tools: selected first, then by score desc
+  const sortedTools = [...D.allKeys].sort((a, b) => {
+    const aS = selectedSet.has(a), bS = selectedSet.has(b);
+    if (aS !== bS) return aS ? -1 : 1;
+    return (D.routingLog[idx].scores[b] || 0) - (D.routingLog[idx].scores[a] || 0);
+  });
+
+  const maxScore = Math.max(...D.allKeys.map(k => entry.scores[k] || 0));
+
+  let barsHtml = "";
+  for (const key of sortedTools) {
+    const sim = entry.scores[key] || 0;
+    const pct = maxScore > 0 ? (sim / maxScore * 100).toFixed(1) : 0;
+    const isAlways = alwaysSet.has(key);
+    const isSel = selectedSet.has(key);
+    const rowCls = isAlways ? "tool-row always" : isSel ? "tool-row selected" : "tool-row unselected";
+    const barCls = isAlways ? "bar-fill always" : isSel ? "bar-fill selected" : "bar-fill unselected";
+    const tickCls = isAlways ? "tick pin" : isSel ? "tick yes" : "tick no";
+    const tickChar = isAlways ? "⊕" : isSel ? "✓" : "·";
+    const pinLabel = isAlways ? '<span style="font-size:.65rem;color:#93c5fd;margin-left:4px">[pinned]</span>' : "";
+
+    barsHtml += '<div class="' + rowCls + '">'
+      + '<div class="tool-header">'
+      + '<span class="tool-name"><span class="' + tickCls + '">' + tickChar + '</span>' + esc(key) + pinLabel + '</span>'
+      + '<span class="tool-score">' + sim.toFixed(4) + '</span>'
+      + '</div>'
+      + '<div class="bar-track"><div class="' + barCls + '" style="width:' + pct + '%"></div></div>'
+      + '</div>';
+  }
+
+  const pinBadge = entry.alwaysInclude.length
+    ? '<span class="badge pin">pinned: ' + esc(entry.alwaysInclude.join(", ")) + '</span>' : "";
+
+  view.innerHTML =
+    '<div class="query-card"><div class="query-label">User request</div>'
+    + '<div class="query-text">' + esc(entry.userPrompt) + '</div></div>'
+    + '<div class="meta-row">'
+    + '<span class="badge k">k = ' + entry.retrievalK + '</span>'
+    + pinBadge
+    + '<span class="badge tools">' + entry.selectedKeys.length + ' / ' + D.allKeys.length + ' tools exposed</span>'
+    + '</div>'
+    + '<div class="legend">'
+    + '<span class="leg"><span class="leg-dot" style="background:#10b981"></span>Retrieved by similarity</span>'
+    + '<span class="leg"><span class="leg-dot" style="background:#3b82f6"></span>Always-include (pinned)</span>'
+    + '<span class="leg"><span class="leg-dot" style="background:#334155;opacity:.55"></span>Not exposed</span>'
+    + '</div>'
+    + '<div class="grid">'
+    + '<div class="panel"><div class="panel-title">Similarity scores (normalised to top match)</div>' + barsHtml + '</div>'
+    + '<div class="panel"><div class="panel-title">Assistant response</div>'
+    + (entry.answer
+        ? '<div class="answer-text">' + esc(entry.answer) + '</div>'
+        : '<div class="answer-empty">No response captured.</div>')
+    + '</div>'
+    + '</div>';
+
+  casesEl.appendChild(view);
+});
+
+function showCase(idx) {
+  document.querySelectorAll(".tab-btn").forEach((b, i) => b.classList.toggle("active", i === idx));
+  document.querySelectorAll(".case-view").forEach((v, i) => v.classList.toggle("active", i === idx));
+}
+</script>
+</body>
+</html>
+`;
+
+    const outPath = path.join(outputDir, "visualization.html");
+    fs.writeFileSync(outPath, html, "utf8");
+    console.log(`\nVisualization written -> ${outPath}`);
+    console.log("Open with: open examples/15_tool-routing-embeddings/visualization.html\n");
 }

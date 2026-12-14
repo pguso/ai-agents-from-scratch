@@ -1,11 +1,11 @@
-# Code explanation: `tree-of-thought.js`
+# Code explanation: `tree-of-thought.ts`
 
 This walkthrough follows the actual code structure, so you can map each ToT concept to concrete functions.
 
 ## Run
 
 ```bash
-node examples/12_tree-of-thought/tree-of-thought.js
+npx tsx examples/12_tree-of-thought/tree-of-thought.ts
 ```
 
 ---
@@ -17,10 +17,11 @@ At the top of the file:
 - `HYPOTHESIS_TYPES` defines the four competing branches.
 - `BEHAVIOR_INPUT` is the case description.
 - `hypothesisSchema`, `scoreSchema`, `rankingSchema`, `analysisSchema` define the JSON contracts for each phase.
-- `promptJson(schema, userText)` is the shared utility that:
+- `Hypothesis`, `ScoreResult`, `RankingResult`, `AnalysisResult` are the TypeScript interfaces for what each schema returns, and `ScoredHypothesis` is a hypothesis together with its score.
+- `promptJson<T>(schema, userText)` is the shared utility that:
   - resets chat history,
   - enforces schema grammar,
-  - parses/repairs JSON.
+  - parses/repairs JSON and returns it typed as `T` (e.g. `promptJson<Hypothesis>(...)`).
 
 This keeps each phase function focused on logic, not parser boilerplate.
 
@@ -52,6 +53,10 @@ In `runTreeOfThoughtMotivationAnalysis()`, this runs in a loop over `HYPOTHESIS_
 - `blindSpot`,
 - `reasoning`.
 
+The LLM only judges the three criteria. The weighted total (`0.45 * explanatory_power + 0.35 * plausibility + 0.20 * falsifiability`) is computed in code, because a small model's arithmetic is unreliable.
+
+The JSON sample in the prompt uses placeholders (`<your score 1-10>`) instead of numbers. With concrete numbers in the sample, a small model copies them - every hypothesis then gets the same scores, and the ranking prompt's sample `[2, 1, 4, 3]` would decide the winner. The grammar already enforces the JSON shape, so the sample only needs to show the fields.
+
 ### Anti-tie calibration pass
 
 `rerankHypotheses(behavior, scoredHypotheses)` forces a strict ranking with no ties and then maps ranks to calibrated scores:
@@ -60,6 +65,8 @@ In `runTreeOfThoughtMotivationAnalysis()`, this runs in a loop over `HYPOTHESIS_
 - rank2 -> `8.1`
 - rank3 -> `7.4`
 - rank4 -> `6.7`
+
+The ranking only counts if it names every hypothesis id (`1..n`) exactly once; otherwise the raw scores are kept. The calibrated hypotheses are new objects: `score` holds the calibrated value and `rawScore` keeps the formula score, so both can be printed side by side.
 
 This is why the console shows:
 

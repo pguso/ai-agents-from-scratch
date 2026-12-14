@@ -1,7 +1,7 @@
 import {defineChatSessionFunction, getLlama, LlamaChatSession} from "node-llama-cpp";
 import {fileURLToPath} from "url";
 import path from "path";
-import {PromptDebugger} from "../../helper/prompt-debugger.js";
+import {PromptDebugger} from "../../helper/prompt-debugger.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const debug = false;
@@ -34,7 +34,7 @@ const getCurrentTime = defineChatSessionFunction({
         type: "object",
         properties: {}
     },
-    async handler() {
+    async handler(): Promise<string> {
         return new Date().toLocaleTimeString();
     }
 });

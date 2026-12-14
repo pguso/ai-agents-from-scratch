@@ -1,7 +1,7 @@
 import {defineChatSessionFunction, getLlama, LlamaChatSession} from "node-llama-cpp";
 import {fileURLToPath} from "url";
 import path from "path";
-import {PromptDebugger} from "../../helper/prompt-debugger.js";
+import {PromptDebugger} from "../../helper/prompt-debugger.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const debug = false;
@@ -74,7 +74,7 @@ const add = defineChatSessionFunction({
         },
         required: ["a", "b"]
     },
-    async handler(params) {
+    async handler(params): Promise<string> {
         const result = params.a + params.b;
         console.log(`\n   🔧 TOOL CALLED: add(${params.a}, ${params.b})`);
         console.log(`   📊 RESULT: ${result}\n`);
@@ -98,7 +98,7 @@ const multiply = defineChatSessionFunction({
         },
         required: ["a", "b"]
     },
-    async handler(params) {
+    async handler(params): Promise<string> {
         const result = params.a * params.b;
         console.log(`\n   🔧 TOOL CALLED: multiply(${params.a}, ${params.b})`);
         console.log(`   📊 RESULT: ${result}\n`);
@@ -122,7 +122,7 @@ const subtract = defineChatSessionFunction({
         },
         required: ["a", "b"]
     },
-    async handler(params) {
+    async handler(params): Promise<string> {
         const result = params.a - params.b;
         console.log(`\n   🔧 TOOL CALLED: subtract(${params.a}, ${params.b})`);
         console.log(`   📊 RESULT: ${result}\n`);
@@ -146,7 +146,7 @@ const divide = defineChatSessionFunction({
         },
         required: ["a", "b"]
     },
-    async handler(params) {
+    async handler(params): Promise<string> {
         if (params.b === 0) {
             console.log(`\n   🔧 TOOL CALLED: divide(${params.a}, ${params.b})`);
             console.log(`   ❌ ERROR: Division by zero\n`);
@@ -161,14 +161,21 @@ const divide = defineChatSessionFunction({
 
 const functions = {add, multiply, subtract, divide};
 
+// The final answer is a line that starts with "Answer:" - the word "answer"
+// inside a Thought must not end the loop
+const FINAL_ANSWER = /^\s*Answer:\s*(.+)$/im;
+
 // ReAct Agent execution loop with proper output handling
-async function reactAgent(userPrompt, maxIterations = 10) {
+async function reactAgent(userPrompt: string, maxIterations: number = 10): Promise<string> {
     console.log("\n" + "=".repeat(70));
     console.log("USER QUESTION:", userPrompt);
     console.log("=".repeat(70) + "\n");
 
+    // Every question starts with a clean history, so earlier
+    // questions and their tool results can't leak into this one
+    session.resetChatHistory();
+
     let iteration = 0;
-    let fullResponse = "";
 
     while (iteration < maxIterations) {
         iteration++;
@@ -191,29 +198,27 @@ async function reactAgent(userPrompt, maxIterations = 10) {
 
         console.log(); // New line after streaming
 
-        fullResponse += currentChunk;
-
         // If no output was generated in this iteration, something's wrong
         if (!currentChunk.trim() && !response.trim()) {
             console.log("   (No output generated this iteration)\n");
         }
 
         // Check if we have a final answer
-        if (response.toLowerCase().includes("answer:") ||
-            fullResponse.toLowerCase().includes("answer:")) {
+        const finalAnswer = response.match(FINAL_ANSWER);
+        if (finalAnswer) {
             console.log("\n" + "=".repeat(70));
             console.log("FINAL ANSWER REACHED");
             console.log("=".repeat(70));
-            return fullResponse;
+            return finalAnswer[1].trim();
         }
     }
 
     console.log("\n⚠️  Max iterations reached without final answer");
-    return fullResponse || "Could not complete reasoning within iteration limit.";
+    return "Could not complete reasoning within iteration limit.";
 }
 
 // Test queries that require multi-step reasoning
-const queries = [
+const queries: string[] = [
     // "If I buy 3 apples at $2 each and 4 oranges at $3 each, how much do I spend in total?",
     // "Calculate: (15 + 7) × 3 - 10",
     //"A pizza costs $20. If 4 friends split it equally, how much does each person pay?",
@@ -221,8 +226,8 @@ const queries = [
 ];
 
 for (const query of queries) {
-    await reactAgent(query, 3);
-    console.log("\n");
+    const answer = await reactAgent(query, 3);
+    console.log(`\nRESULT: ${answer}\n`);
 }
 
 // Debug

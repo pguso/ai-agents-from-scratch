@@ -7,7 +7,7 @@
  * - User-friendly error messages with correlation ids
  *
  * Run:
- *   node examples/11_error-handling/error-handling.js
+ *   npx tsx examples/11_error-handling/error-handling.ts
  */
 
 import crypto from "node:crypto";
@@ -19,13 +19,32 @@ import path from "path";
 // Error taxonomy (standardized error types)
 // -----------------------------------------------------------------------------
 
+/** Structured, JSON-friendly extra data attached to an error */
+type ErrorDetails = Record<string, unknown>;
+
+interface AppErrorOptions {
+  userMessage?: string;
+  retryable?: boolean;
+  details?: ErrorDetails;
+  cause?: unknown;
+}
+
+interface LLMCallErrorOptions extends AppErrorOptions {
+  model?: string;
+}
+
 class AppError extends Error {
+  code: string;
+  userMessage: string;
+  retryable: boolean;
+  details: ErrorDetails | undefined;
+
   /**
-   * @param {string} code Stable machine-readable error code
-   * @param {string} message Developer-facing message
-   * @param {{ userMessage?: string, retryable?: boolean, details?: any, cause?: any }=} opts
+   * @param code Stable machine-readable error code
+   * @param message Developer-facing message
+   * @param opts User-facing message, retryability, details and cause
    */
-  constructor(code, message, opts = {}) {
+  constructor(code: string, message: string, opts: AppErrorOptions = {}) {
     super(message);
     this.name = this.constructor.name;
     this.code = code;
@@ -37,7 +56,7 @@ class AppError extends Error {
 }
 
 class ValidationError extends AppError {
-  constructor(message, opts = {}) {
+  constructor(message: string, opts: AppErrorOptions = {}) {
     super("VALIDATION_ERROR", message, {
       userMessage: opts.userMessage ?? "I couldn’t understand that request. Please rephrase and try again.",
       retryable: false,
@@ -48,7 +67,9 @@ class ValidationError extends AppError {
 }
 
 class LLMCallError extends AppError {
-  constructor(message, opts = {}) {
+  model: string | undefined;
+
+  constructor(message: string, opts: LLMCallErrorOptions = {}) {
     super("LLM_CALL_FAILED", message, {
       userMessage: opts.userMessage ?? "I’m having trouble generating a response right now. Please try again in a moment.",
       retryable: opts.retryable ?? true,
@@ -60,7 +81,9 @@ class LLMCallError extends AppError {
 }
 
 class ToolExecutionError extends AppError {
-  constructor(toolName, message, opts = {}) {
+  toolName: string;
+
+  constructor(toolName: string, message: string, opts: AppErrorOptions = {}) {
     super("TOOL_EXECUTION_FAILED", message, {
       userMessage:
         opts.userMessage ??
@@ -81,7 +104,9 @@ class ToolExecutionError extends AppError {
  * - System: LLM and all recovery tools failed (like SystemFailureError).
  */
 class AgentWorkflowError extends AppError {
-  constructor(step, message, opts = {}) {
+  step: string;
+
+  constructor(step: string, message: string, opts: AppErrorOptions = {}) {
     super("AGENT_WORKFLOW_FAILED", message, {
       userMessage:
         opts.userMessage ??
@@ -98,42 +123,60 @@ class AgentWorkflowError extends AppError {
 // Recovery utilities (timeouts, retries, classification)
 // -----------------------------------------------------------------------------
 
-function sleep(ms) {
+function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function withTimeout(promise, ms, label = "operation") {
+// `work` receives an AbortSignal that fires on timeout. Passing it on (e.g. to
+// session.prompt) stops the work itself - otherwise it keeps running after the
+// caller has already given up on it.
+async function withTimeout<T>(work: (signal: AbortSignal) => Promise<T>, ms: number, label = "operation"): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), ms);
+  const timedOut = new Promise<never>((_, reject) => {
+    controller.signal.addEventListener("abort", () => reject(controller.signal.reason));
+  });
 
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => {
-      controller.signal.addEventListener("abort", () => {
-        reject(
-          new AppError("TIMEOUT", `${label} timed out after ${ms}ms`, {
-            userMessage: "This is taking too long. Please try again.",
-            retryable: true,
-            details: { label, ms },
-          }),
-        );
+  try {
+    return await Promise.race([work(controller.signal), timedOut]);
+  } catch (err) {
+    // Once the timer fired, report a TIMEOUT - even if the aborted work
+    // rejected first with its own abort error
+    if (controller.signal.aborted) {
+      throw new AppError("TIMEOUT", `${label} timed out after ${ms}ms`, {
+        userMessage: "This is taking too long. Please try again.",
+        retryable: true,
+        details: { label, ms },
+        cause: err,
       });
-    }),
-  ]).finally(() => clearTimeout(timeout));
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
-function normalizeUnknownError(err) {
+function normalizeUnknownError(err: unknown): AppError {
   if (err instanceof AppError) return err;
 
   return new AppError("UNKNOWN_ERROR", "Unknown error", {
     userMessage: "Something went wrong. Please try again.",
     retryable: false,
-    details: { originalName: err?.name, originalMessage: err?.message },
+    details: {
+      originalName: err instanceof Error ? err.name : undefined,
+      originalMessage: err instanceof Error ? err.message : undefined,
+    },
     cause: err,
   });
 }
 
-function classifyError(err) {
+interface ErrorClassification {
+  error: AppError;
+  retryable: boolean;
+  type: string;
+}
+
+function classifyError(err: unknown): ErrorClassification {
   const error = normalizeUnknownError(err);
   return {
     error,
@@ -142,28 +185,31 @@ function classifyError(err) {
   };
 }
 
-function isRetryable(err) {
+function isRetryable(err: unknown): boolean {
   return classifyError(err).retryable;
 }
 
-function jitteredBackoffDelay(attempt, { baseDelayMs = 200, maxDelayMs = 3000 } = {}) {
+interface BackoffOptions {
+  baseDelayMs?: number;
+  maxDelayMs?: number;
+}
+
+function jitteredBackoffDelay(attempt: number, { baseDelayMs = 200, maxDelayMs = 3000 }: BackoffOptions = {}): number {
   const exp = Math.min(maxDelayMs, baseDelayMs * 2 ** (attempt - 1));
   const jitter = crypto.randomInt(0, Math.max(1, Math.floor(exp * 0.25)));
   return exp + jitter;
 }
 
+interface RetryOptions extends BackoffOptions {
+  retries?: number;
+  label?: string;
+  retryOn?: (err: unknown) => boolean;
+}
+
 /**
- * @template T
- * @param {() => Promise<T>} fn
- * @param {{
- *   retries?: number,
- *   baseDelayMs?: number,
- *   maxDelayMs?: number,
- *   label?: string,
- *   retryOn?: (err: any) => boolean
- * }} opts
+ * Runs `fn`, retrying failures that `retryOn` accepts, with jittered exponential backoff.
  */
-async function withRetries(fn, opts = {}) {
+async function withRetries<T>(fn: () => Promise<T>, opts: RetryOptions = {}): Promise<T> {
   const {
     retries = 2,
     baseDelayMs = 200,
@@ -173,7 +219,7 @@ async function withRetries(fn, opts = {}) {
   } = opts;
 
   const maxAttempts = retries + 1;
-  let lastErr;
+  let lastErr: unknown;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       return await fn();
@@ -190,7 +236,7 @@ async function withRetries(fn, opts = {}) {
   throw lastErr;
 }
 
-function formatUserFacingError(err, correlationId) {
+function formatUserFacingError(err: unknown, correlationId: string): string {
   if (err instanceof AppError) {
     return `${err.userMessage}\n\n(Reference: ${correlationId})`;
   }
@@ -200,10 +246,8 @@ function formatUserFacingError(err, correlationId) {
 
 /**
  * Structured console output for workflow orchestration failures (easy to scan when debugging demos).
- * @param {AgentWorkflowError} err
- * @param {string} correlationId
  */
-function printAgentWorkflowErrorBanner(err, correlationId) {
+function printAgentWorkflowErrorBanner(err: AgentWorkflowError, correlationId: string): void {
   const divider = "═".repeat(72);
   const rule = "─".repeat(72);
   const cause =
@@ -240,7 +284,19 @@ const SIMULATION = {
   forcePrimaryAndFallbackFail: new Set(["u_777"]),
 };
 
-async function fetchUserFromPrimary({ userId }) {
+interface FetchUserArgs {
+  userId: string;
+}
+
+interface UserProfile {
+  userId: string;
+  name: string;
+  role: string;
+  lastLoginIso: string | null;
+  source: "primary" | "fallback";
+}
+
+async function fetchUserFromPrimary({ userId }: FetchUserArgs): Promise<UserProfile> {
   const r = Math.random();
   const id = String(userId);
   await sleep(80);
@@ -279,7 +335,7 @@ async function fetchUserFromPrimary({ userId }) {
   };
 }
 
-async function fetchUserFromFallback({ userId }) {
+async function fetchUserFromFallback({ userId }: FetchUserArgs): Promise<UserProfile> {
   // Fallback tool: more reliable but lower fidelity
   const id = String(userId);
   await sleep(60);
@@ -361,11 +417,23 @@ const functions = {
   fetchUserFromFallback: fetchUserFallbackFn,
 };
 
-async function promptLLM(prompt, { timeoutMs, retries, correlationId }) {
+interface PromptLLMOptions {
+  timeoutMs: number;
+  retries: number;
+  correlationId: string;
+}
+
+async function promptLLM(prompt: string, { timeoutMs, retries, correlationId }: PromptLLMOptions): Promise<string> {
   return await withRetries(
     async () => {
       try {
-        const text = await withTimeout(session.prompt(prompt, { functions, maxTokens: 400 }), timeoutMs, "LLM prompt");
+        const text = await withTimeout(
+          // Qwen3 thinks before it answers. Without a cap on thought
+          // tokens, the thinking can use up maxTokens and the answer comes back empty.
+          (signal) => session.prompt(prompt, { functions, maxTokens: 1000, budgets: { thoughtTokens: 400 }, signal }),
+          timeoutMs,
+          "LLM prompt",
+        );
         const trimmed = String(text ?? "").trim();
         if (trimmed.length === 0) {
           throw new LLMCallError("LLM returned empty output", {
@@ -406,7 +474,15 @@ async function promptLLM(prompt, { timeoutMs, retries, correlationId }) {
  * as a healthy agent would, but orchestrated deterministically (error handler delegates here instead
  * of inlining agent work).
  */
-async function runDegradedProfileResolution(userInput, { correlationId, forcedDegradedMatch }) {
+interface DegradedResolutionOptions {
+  correlationId: string;
+  forcedDegradedMatch: RegExpMatchArray | null;
+}
+
+async function runDegradedProfileResolution(
+  userInput: string,
+  { correlationId, forcedDegradedMatch }: DegradedResolutionOptions,
+): Promise<string> {
   const match = forcedDegradedMatch ?? userInput.match(/\b(u_\d+)\b/i);
   if (!match) {
     throw new ValidationError("No user id found in request", {
@@ -417,10 +493,10 @@ async function runDegradedProfileResolution(userInput, { correlationId, forcedDe
 
   const userId = match[1];
 
-  let profile;
+  let profile: UserProfile;
   try {
     profile = await withRetries(
-      () => withTimeout(fetchUserFromPrimary({ userId }), 1200, "tool:fetchUserFromPrimary"),
+      () => withTimeout(() => fetchUserFromPrimary({ userId }), 1200, "tool:fetchUserFromPrimary"),
       {
         retries: 1,
         label: "tool:fetchUserFromPrimary",
@@ -434,7 +510,7 @@ async function runDegradedProfileResolution(userInput, { correlationId, forcedDe
     const { error: toolNormalized } = classifyError(toolErr);
     if (toolNormalized instanceof ToolExecutionError && toolNormalized.retryable) {
       try {
-        profile = await withTimeout(fetchUserFromFallback({ userId }), 1200, "tool:fetchUserFromFallback");
+        profile = await withTimeout(() => fetchUserFromFallback({ userId }), 1200, "tool:fetchUserFromFallback");
       } catch (fallbackErr) {
         // Conceptual "WorkflowError": primary + fallback chain exhausted (vs policy_guard on blocked input).
         throw new AgentWorkflowError(
@@ -462,7 +538,13 @@ async function runDegradedProfileResolution(userInput, { correlationId, forcedDe
   return `Model unavailable; answered via deterministic fallback.\n${bullets.join("\n")}`;
 }
 
-async function runAgent(userInput) {
+interface AgentResult {
+  ok: boolean;
+  correlationId: string;
+  output: string;
+}
+
+async function runAgent(userInput: string): Promise<AgentResult> {
   const correlationId = crypto.randomUUID();
 
   try {

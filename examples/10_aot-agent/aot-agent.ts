@@ -1,8 +1,9 @@
 import { getLlama, LlamaChatSession } from "node-llama-cpp";
 import { fileURLToPath } from "url";
 import path from "path";
-import { PromptDebugger } from "../../helper/prompt-debugger.js";
-import { JsonParser } from "../../helper/json-parser.js";
+import { PromptDebugger } from "../../helper/prompt-debugger.ts";
+import { JsonParser } from "../../helper/json-parser.ts";
+import type { Plan } from "../../helper/json-parser.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const debug = false;
@@ -92,15 +93,24 @@ const planSchema = {
         }
     },
     required: ["atoms"]
-};
+} as const;
 
 const session = new LlamaChatSession({
     contextSequence: context.getSequence(),
     systemPrompt,
 });
 
+// A tool takes two numbers and returns one number
+type ToolFn = (a: number, b: number) => number;
+
+// A decision combines the results of several atoms into one number
+type DecisionFn = (values: number[]) => number;
+
+// Results of executed atoms, keyed by atom id
+type ExecutionState = Record<number, number>;
+
 // Tool implementations (pure functions, deterministic)
-const tools = {
+const tools: Record<string, ToolFn> = {
     add: (a, b) => {
         const result = a + b;
         console.log(`EXECUTING: add(${a}, ${b}) = ${result}`);
@@ -131,7 +141,7 @@ const tools = {
 };
 
 // Decision handlers (for complex logic)
-const decisions = {
+const decisions: Record<string, DecisionFn> = {
     average: (values) => {
         const sum = values.reduce((acc, v) => acc + v, 0);
         const avg = sum / values.length;
@@ -147,7 +157,7 @@ const decisions = {
 };
 
 // Phase 1: LLM generates atomic plan
-async function generatePlan(userPrompt) {
+async function generatePlan(userPrompt: string): Promise<Plan> {
     console.log("\n" + "=".repeat(70));
     console.log("PHASE 1: PLANNING (LLM generates atomic plan)");
     console.log("=".repeat(70));
@@ -166,7 +176,7 @@ Remember: Extract the actual numbers from this question and put them in the inpu
         maxTokens: 1000
     });
 
-    let plan;
+    let plan: unknown;
     try {
         // Use the robust JSON parser
         plan = JsonParser.parse(planText, {
@@ -187,7 +197,7 @@ Remember: Extract the actual numbers from this question and put them in the inpu
             console.log();
         }
     } catch (error) {
-        console.error("Failed to parse plan:", error.message);
+        console.error("Failed to parse plan:", error instanceof Error ? error.message : error);
         console.log("\nRaw LLM output:");
         console.log(planText);
         throw error;
@@ -197,14 +207,15 @@ Remember: Extract the actual numbers from this question and put them in the inpu
 }
 
 // Phase 2: System validates plan
-function validatePlan(plan) {
+function validatePlan(plan: Plan): boolean {
     console.log("\n" + "=".repeat(70));
     console.log("PHASE 2: VALIDATION (System checks plan)");
     console.log("=".repeat(70) + "\n");
 
     const allowedTools = new Set(Object.keys(tools));
     const allowedDecisions = new Set(Object.keys(decisions));
-    const ids = new Set();
+    const ids = new Set<number>();
+    const planIds = new Set(plan.atoms.map(a => a.id));
 
     for (const atom of plan.atoms) {
         // Check for duplicate IDs
@@ -243,7 +254,7 @@ function validatePlan(plan) {
             }
 
             // For first operations, ensure we have concrete numbers (not references)
-            if (atom.dependsOn.length === 0) {
+            if ((atom.dependsOn ?? []).length === 0) {
                 const hasConcreteNumbers =
                     (typeof atom.input.a === 'number') &&
                     (typeof atom.input.b === 'number');
@@ -259,12 +270,16 @@ function validatePlan(plan) {
             }
         }
 
-        // Check dependencies exist
-        if (atom.dependsOn) {
-            for (const depId of atom.dependsOn) {
-                if (!ids.has(depId) && depId < atom.id) {
-                    console.warn(`Warning: atom ${atom.id} depends on ${depId} which hasn't been validated yet`);
-                }
+        // Check dependencies: atoms run in ID order, so each one may only
+        // depend on an existing atom with a smaller ID
+        for (const depId of atom.dependsOn ?? []) {
+            if (!planIds.has(depId)) {
+                throw new Error(`Validation failed: Atom ${atom.id} depends on unknown atom ${depId}`);
+            }
+            if (depId >= atom.id) {
+                throw new Error(
+                    `Validation failed: Atom ${atom.id} depends on atom ${depId}, which runs at the same time or later`
+                );
             }
         }
 
@@ -276,12 +291,12 @@ function validatePlan(plan) {
 }
 
 // Phase 3: System executes plan deterministically
-function executePlan(plan) {
+function executePlan(plan: Plan): ExecutionState {
     console.log("\n" + "=".repeat(70));
     console.log("PHASE 3: EXECUTION (System runs atoms)");
     console.log("=".repeat(70) + "\n");
 
-    const state = {};
+    const state: ExecutionState = {};
     const sortedAtoms = [...plan.atoms].sort((a, b) => a.id - b.id);
 
     for (const atom of sortedAtoms) {
@@ -297,14 +312,14 @@ function executePlan(plan) {
         }
 
         // Resolve input values (replace <result_of_N> references)
-        let resolvedInput = { a: undefined, b: undefined };
+        let resolvedInput: Record<string, unknown> = { a: undefined, b: undefined };
         if (atom.input) {
             // Deep clone to avoid mutations
             resolvedInput = JSON.parse(JSON.stringify(atom.input));
 
             for (const [key, value] of Object.entries(resolvedInput)) {
                 if (typeof value === 'string' && value.startsWith('<result_of_')) {
-                    const refId = parseInt(value.match(/\d+/)[0]);
+                    const refId = parseInt(value.match(/\d+/)![0]);
 
                     if (!(refId in state)) {
                         throw new Error(
@@ -337,7 +352,8 @@ function executePlan(plan) {
                 );
             }
 
-            state[atom.id] = tool(resolvedInput.a, resolvedInput.b);
+            // The grammar only allows numbers or <result_of_N> references, and references are resolved above
+            state[atom.id] = tool(resolvedInput.a as number, resolvedInput.b as number);
         }
         else if (atom.kind === "decision") {
             const decision = decisions[atom.name];
@@ -346,11 +362,11 @@ function executePlan(plan) {
             }
 
             // Collect results from dependencies
-            const depResults = atom.dependsOn.map(id => state[id]);
+            const depResults = (atom.dependsOn ?? []).map(id => state[id]);
             state[atom.id] = decision(depResults);
         }
         else if (atom.kind === "final") {
-            const finalValue = state[atom.dependsOn[0]];
+            const finalValue = state[(atom.dependsOn ?? [])[0]];
             console.log(`\n FINAL RESULT: ${finalValue}`);
             state[atom.id] = finalValue;
         }
@@ -360,7 +376,7 @@ function executePlan(plan) {
 }
 
 // Main AoT Agent execution
-async function aotAgent(userPrompt) {
+async function aotAgent(userPrompt: string): Promise<ExecutionState> {
     try {
         // Phase 1: Plan
         const plan = await generatePlan(userPrompt);
@@ -383,7 +399,7 @@ async function aotAgent(userPrompt) {
 
         return result;
     } catch (error) {
-        console.error("\nEXECUTION FAILED:", error.message);
+        console.error("\nEXECUTION FAILED:", error instanceof Error ? error.message : error);
         throw error;
     }
 }

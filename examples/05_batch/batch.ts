@@ -1,4 +1,4 @@
-import {getLlama, LlamaChatSession} from "node-llama-cpp";
+import {getLlama, LlamaChatSession, LlamaLogLevel} from "node-llama-cpp";
 import path from "path";
 import {fileURLToPath} from "url";
 
@@ -17,7 +17,7 @@ const modelPath = path.join(
 )
 
 const llama = await getLlama({
-    logLevel: 'error'
+    logLevel: LlamaLogLevel.error
 });
 const model = await llama.loadModel({modelPath});
 const context = await model.createContext({

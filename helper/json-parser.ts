@@ -8,14 +8,38 @@
  * - Trailing commas
  */
 
+export interface JsonParseOptions {
+    debug?: boolean;
+    expectArray?: boolean;
+    expectObject?: boolean;
+    repairAttempts?: boolean;
+}
+
+export type AtomKind = 'tool' | 'decision' | 'final';
+
+export interface PlanAtom {
+    id: number;
+    kind: AtomKind;
+    name: string;
+    input?: Record<string, unknown>;
+    dependsOn?: number[];
+}
+
+export interface Plan {
+    atoms: PlanAtom[];
+}
+
+const errorMessage = (error: unknown): string =>
+    error instanceof Error ? error.message : String(error);
+
 export class JsonParser {
     /**
      * Extract and parse JSON from potentially messy LLM output
-     * @param {string} text - Raw text from LLM
-     * @param {object} options - Parsing options
-     * @returns {object} Parsed JSON object
+     * @param text - Raw text from LLM
+     * @param options - Parsing options
+     * @returns Parsed JSON, typed as `T` (the caller vouches for its shape)
      */
-    static parse(text, options = {}) {
+    static parse<T = unknown>(text: string, options: JsonParseOptions = {}): T {
         const {
             debug = false,
             expectArray = false,
@@ -31,34 +55,34 @@ export class JsonParser {
         }
 
         // Step 1: Clean the text
-        let cleaned = this.cleanText(text, debug);
+        const cleaned = this.cleanText(text, debug);
 
         // Step 2: Extract JSON
-        let extracted = this.extractJson(cleaned, expectArray, expectObject, debug);
+        const extracted = this.extractJson(cleaned, expectArray, expectObject, debug);
 
         // Step 3: Attempt to parse
         try {
             const parsed = JSON.parse(extracted);
             if (debug) console.log("Successfully parsed JSON\n");
-            return parsed;
+            return parsed as T;
         } catch (firstError) {
             if (debug) {
-                console.log("First parse attempt failed:", firstError.message);
+                console.log("First parse attempt failed:", errorMessage(firstError));
             }
 
             if (!repairAttempts) {
-                throw new Error(`JSON parse failed: ${firstError.message}\n\nExtracted text:\n${extracted}`);
+                throw new Error(`JSON parse failed: ${errorMessage(firstError)}\n\nExtracted text:\n${extracted}`);
             }
 
             // Step 4: Attempt repairs
-            return this.attemptRepairs(extracted, debug);
+            return this.attemptRepairs(extracted, debug) as T;
         }
     }
 
     /**
      * Clean text from common LLM artifacts
      */
-    static cleanText(text, debug = false) {
+    static cleanText(text: string, debug = false): string {
         let cleaned = text;
 
         // Remove markdown code blocks
@@ -81,7 +105,7 @@ export class JsonParser {
     /**
      * Extract JSON from text (handles text before/after JSON)
      */
-    static extractJson(text, expectArray = false, expectObject = true, debug = false) {
+    static extractJson(text: string, expectArray = false, expectObject = true, debug = false): string {
         // Try to find JSON boundaries
         const startChar = expectArray ? '[' : '{';
         const endChar = expectArray ? ']' : '}';
@@ -119,8 +143,8 @@ export class JsonParser {
     /**
      * Attempt various repair strategies
      */
-    static attemptRepairs(jsonString, debug = false) {
-        const repairs = [
+    static attemptRepairs(jsonString: string, debug = false): unknown {
+        const repairs: Array<(str: string) => string> = [
             // Repair 1: Remove trailing commas
             (str) => {
                 const fixed = str.replace(/,(\s*[}\]])/g, '$1');
@@ -202,7 +226,7 @@ export class JsonParser {
                     const atomsOnly = { atoms: JSON.parse(atomsMatch[1]) };
                     if (debug) console.log("Extracted and parsed atoms array\n");
                     return atomsOnly;
-                } catch (innerError) {
+                } catch {
                     // Fall through to final error
                 }
             }
@@ -210,7 +234,7 @@ export class JsonParser {
             // If all repairs fail, throw detailed error
             throw new Error(
                 `JSON parse failed after all repair attempts.\n\n` +
-                `Original error: ${error.message}\n\n` +
+                `Original error: ${errorMessage(error)}\n\n` +
                 `Attempted repairs:\n${current.substring(0, 500)}${current.length > 500 ? '...' : ''}\n\n` +
                 `Tip: Check if the LLM is following the JSON schema correctly.`
             );
@@ -220,20 +244,22 @@ export class JsonParser {
     /**
      * Validate parsed plan structure
      */
-    static validatePlan(plan, debug = false) {
+    static validatePlan(plan: unknown, debug = false): asserts plan is Plan {
         if (!plan || typeof plan !== 'object') {
             throw new Error('Plan must be an object');
         }
 
-        if (!Array.isArray(plan.atoms)) {
+        const { atoms } = plan as { atoms?: unknown };
+
+        if (!Array.isArray(atoms)) {
             throw new Error('Plan must have an "atoms" array');
         }
 
-        if (plan.atoms.length === 0) {
+        if (atoms.length === 0) {
             throw new Error('Plan must have at least one atom');
         }
 
-        for (const atom of plan.atoms) {
+        for (const atom of atoms as Partial<PlanAtom>[]) {
             if (typeof atom.id !== 'number') {
                 throw new Error(`Atom missing or invalid id: ${JSON.stringify(atom)}`);
             }
@@ -252,16 +278,15 @@ export class JsonParser {
         }
 
         if (debug) {
-            console.log(`Plan structure validated: ${plan.atoms.length} atoms\n`);
+            console.log(`Plan structure validated: ${atoms.length} atoms\n`);
         }
 
-        return true;
     }
 
     /**
      * Pretty print plan for debugging
      */
-    static prettyPrint(plan) {
+    static prettyPrint(plan: Plan): void {
         console.log("\nPLAN STRUCTURE:");
         console.log("=".repeat(70));
 

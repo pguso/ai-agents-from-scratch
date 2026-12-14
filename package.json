@@ -2,9 +2,9 @@
   "name": "ai-agents",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "typecheck": "tsc",
+    "start": "tsx"
   },
   "type": "module",
   "keywords": [],
@@ -14,5 +14,10 @@
     "dotenv": "^17.2.3",
     "node-llama-cpp": "^3.14.0",
     "openai": "^6.7.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
   }
 }

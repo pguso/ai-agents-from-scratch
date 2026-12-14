@@ -1,11 +1,11 @@
-# Code explanation: `tool-routing-embeddings.js`
+# Code explanation: `tool-routing-embeddings.ts`
 
 This example loads **two** GGUF models with one `getLlama()` instance: a **chat** model (Qwen3) and a **dedicated embedding** model (bge-small-en). Only the embedding model uses `createEmbeddingContext()`.
 
 ## Run
 
 ```bash
-node examples/15_tool-routing-embeddings/tool-routing-embeddings.js
+npx tsx examples/15_tool-routing-embeddings/tool-routing-embeddings.ts
 ```
 
 Requires both files under `models/` (see [DOWNLOAD.md](../../DOWNLOAD.md)): `Qwen3-1.7B-Q8_0.gguf` and `bge-small-en-v1.5-q8_0.gguf`.
@@ -18,9 +18,9 @@ The routing logic is deliberately split into two small, inspectable functions. Y
 
 **`scoreTools`** - query vs. all exemplars, return a score per tool:
 
-```javascript
-function scoreTools(queryEmbedding, exemplarRows) {
-    const maxByTool = new Map();
+```typescript
+function scoreTools(queryEmbedding: LlamaEmbedding, exemplarRows: ExemplarRow[]): Map<string, number> {
+    const maxByTool = new Map<string, number>();
     for (const row of exemplarRows) {
         const sim = queryEmbedding.calculateCosineSimilarity(row.embedding);
         const prev = maxByTool.get(row.toolKey) ?? -Infinity;
@@ -34,8 +34,8 @@ Each tool can have several exemplar strings. The score used is the **maximum** a
 
 **`selectToolKeys`** - pick the top-k tools plus any pinned tools:
 
-```javascript
-function selectToolKeys(scores, k, alwaysInclude) {
+```typescript
+function selectToolKeys(scores: Map<string, number>, k: number, alwaysInclude: ReadonlySet<string>): Set<string> {
     const ranked = [...scores.entries()]
         .sort((a, b) => b[1] - a[1])
         .map(([key]) => key);
@@ -58,16 +58,17 @@ Pinned tools are added first and do **not** consume a retrieval slot. Requesting
 
 Every tool is a `defineChatSessionFunction` entry with a description, a JSON schema, and a handler. The handlers return canned JSON so the lesson stays focused on routing, not business logic.
 
-```javascript
+```typescript
 const checkVPNStatus = defineChatSessionFunction({
     description: "Check VPN client status, the active profile, and tunnel health for a user.",
     params: {
         type: "object",
         properties: {
-            username: { type: "string", description: "Username to look up (optional)" },
+            username: { type: ["string", "null"], description: "Username to look up, or null for the current user" },
         },
     },
-    async handler({ username = "current_user" } = {}) {
+    async handler(params) {
+        const username = params.username ?? "current_user";
         return JSON.stringify({
             username,
             vpn_client: "Cisco AnyConnect 4.10",
@@ -79,6 +80,10 @@ const checkVPNStatus = defineChatSessionFunction({
     },
 });
 ```
+
+`defineChatSessionFunction` infers the handler's parameter type from `params`, so `params.username` is typed as `string | null` without writing an interface for it.
+
+**Optional parameters are nullable, not omitted.** node-llama-cpp treats every key in `properties` as required - the `required` list has no effect - so the model always has to fill every parameter. A default like `async handler({ username = "current_user" })` would therefore never apply. Instead, an optional parameter allows `null` (`type: ["string", "null"]`), the description tells the model what `null` means, and the handler replaces `null` with the default via `??`.
 
 The twelve tools cover five distinct semantic clusters. Distinct clusters matter: routing works because embedding similarity separates them.
 
@@ -94,10 +99,10 @@ The twelve tools cover five distinct semantic clusters. Distinct clusters matter
 
 ## 3) `EXEMPLARS` and cold-start embedding
 
-`EXEMPLARS` is a flat list of `{ toolKey, text }` pairs - three phrasings per tool (36 total):
+`EXEMPLARS` is a flat list of `{ toolKey, text }` pairs (the `Exemplar` interface) - three phrasings per tool (36 total):
 
-```javascript
-const EXEMPLARS = [
+```typescript
+const EXEMPLARS: Exemplar[] = [
     // checkVPNStatus
     { toolKey: "checkVPNStatus", text: "remote tunnel to corporate network not establishing from outside office" },
     { toolKey: "checkVPNStatus", text: "VPN client shows disconnected even after entering valid credentials" },
@@ -113,10 +118,10 @@ const EXEMPLARS = [
 
 The strings are **not** copied from the demo prompts - they are paraphrases. If exemplars were near-identical to live queries, routing would look "magic" but you would be testing verbatim recall, not semantic generalization.
 
-At startup, every exemplar is embedded once and cached:
+At startup, every exemplar is embedded once and cached as an `ExemplarRow` (`toolKey`, `exemplarText` and its `LlamaEmbedding`):
 
-```javascript
-const exemplarRows = [];
+```typescript
+const exemplarRows: ExemplarRow[] = [];
 for (const { toolKey, text } of EXEMPLARS) {
     const embedding = await embedContext.getEmbeddingFor(text);
     exemplarRows.push({ toolKey, exemplarText: text, embedding });
@@ -131,7 +136,7 @@ In a production service you would persist these vectors and rebuild them only wh
 
 Both models are loaded through the same `llama` handle but each gets its own context type:
 
-```javascript
+```typescript
 const llama = await getLlama({ debug });
 
 // Chat model - uses a LlamaChatSession
@@ -156,8 +161,10 @@ const embedContext = await embedModel.createEmbeddingContext();
 
 Each demo case calls this function. It runs the full pipeline and appends a record to `routingLog` for the visualization:
 
-```javascript
-async function runWithRouting(userPrompt, { retrievalK, alwaysInclude = new Set(), label }) {
+```typescript
+async function runWithRouting(userPrompt: string, opts: RoutingOptions): Promise<void> {
+    const { retrievalK, alwaysInclude = new Set(), label } = opts;
+
     // 1. Embed the live query
     const queryEmbedding = await embedContext.getEmbeddingFor(userPrompt);
 
@@ -187,6 +194,8 @@ async function runWithRouting(userPrompt, { retrievalK, alwaysInclude = new Set(
 }
 ```
 
+After the last demo case, `writeToolRoutingVisualization(__dirname, { allKeys, routingLog })` (from `helper/visualization-writers.ts`) writes `visualization.html` next to the script - one tab per case with its similarity scores and the tools that were exposed.
+
 The similarity table is the key teaching output. The `✓` mark shows exactly which tools the LLM can see. Every other tool is invisible to it for that turn.
 
 ---
@@ -195,7 +204,7 @@ The similarity table is the key teaching output. The `✓` mark shows exactly wh
 
 Cases are called in order. The first four establish baselines; cases 5 and 6 are the **same prompt** with different routing parameters to demonstrate recall failure and how pinning fixes it:
 
-```javascript
+```typescript
 // Cases 1-2: single intent, k=1 - one tool cluster dominates
 await runWithRouting(DEMO_VPN,    { retrievalK: 1, label: "Single intent - VPN failure ..." });
 await runWithRouting(DEMO_LOCKED, { retrievalK: 1, label: "Single intent - locked account ..." });
@@ -233,7 +242,7 @@ await runWithRouting(DEMO_VPN_AND_LOCKED_K1, {
 
 Resources are disposed in reverse dependency order:
 
-```javascript
+```typescript
 session.dispose();
 chatContext.dispose();
 chatModel.dispose();

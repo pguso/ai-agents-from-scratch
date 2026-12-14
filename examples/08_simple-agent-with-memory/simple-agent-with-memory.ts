@@ -1,7 +1,7 @@
 import {defineChatSessionFunction, getLlama, LlamaChatSession} from "node-llama-cpp";
 import {fileURLToPath} from "url";
 import path from "path";
-import {MemoryManager} from "./memory-manager.js";
+import {MemoryManager} from "./memory-manager.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -60,7 +60,6 @@ const saveMemory = defineChatSessionFunction({
         type: "object",
         properties: {
             type: {
-                type: "string",
                 enum: ["fact", "preference"]
             },
             key: {type: "string"},
@@ -68,7 +67,7 @@ const saveMemory = defineChatSessionFunction({
         },
         required: ["type", "key", "value"]
     },
-    async handler({type, key, value}) {
+    async handler({type, key, value}): Promise<string> {
         await memoryManager.addMemory({type, key, value});
         return `Memory saved: ${key} = ${value}`;
     }

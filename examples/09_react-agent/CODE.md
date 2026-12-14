@@ -1,4 +1,4 @@
-# Code Explanation: react-agent.js
+# Code Explanation: react-agent.ts
 
 This example implements the **ReAct pattern** (Reasoning + Acting), a powerful approach for multi-step problem-solving with tools.
 
@@ -15,7 +15,7 @@ The agent alternates between:
 ## Key Components
 
 ### 1. ReAct System Prompt (Lines 20-52)
-```javascript
+```typescript
 const systemPrompt = `You are a mathematical assistant that uses the ReAct approach.
 
 CRITICAL: You must follow this EXACT pattern:
@@ -39,7 +39,7 @@ Answer: [Final answer and STOP]
 ### 2. Calculator Tools (Lines 60-159)
 
 Four basic math operations:
-```javascript
+```typescript
 const add = defineChatSessionFunction({...});
 const multiply = defineChatSessionFunction({...});
 const subtract = defineChatSessionFunction({...});
@@ -54,10 +54,13 @@ Each tool:
 
 ### 3. ReAct Agent Loop (Lines 164-212)
 
-```javascript
-async function reactAgent(userPrompt, maxIterations = 10) {
+```typescript
+const FINAL_ANSWER = /^\s*Answer:\s*(.+)$/im;
+
+async function reactAgent(userPrompt: string, maxIterations: number = 10): Promise<string> {
+    session.resetChatHistory();  // each question starts fresh
+
     let iteration = 0;
-    let fullResponse = "";
     
     while (iteration < maxIterations) {
         iteration++;
@@ -75,13 +78,13 @@ async function reactAgent(userPrompt, maxIterations = 10) {
             }
         );
         
-        fullResponse += currentChunk;
-        
         // Check if final answer reached
-        if (response.toLowerCase().includes("answer:")) {
-            return fullResponse;
+        const finalAnswer = response.match(FINAL_ANSWER);
+        if (finalAnswer) {
+            return finalAnswer[1].trim();
         }
     }
+    return "Could not complete reasoning within iteration limit.";
 }
 ```
 
@@ -90,13 +93,15 @@ async function reactAgent(userPrompt, maxIterations = 10) {
 2. On first iteration: send user's question
 3. On subsequent iterations: ask to continue
 4. Stream output in real-time
-5. Stop when "Answer:" appears
-6. Return full reasoning trace
+5. Stop when a line starts with "Answer:" - the word "answer" inside a Thought doesn't count
+6. Return the final answer text (the caller prints it)
+
+Each call starts with `session.resetChatHistory()`, so one question's reasoning and tool results don't leak into the next.
 
 ### 4. Example Query (Lines 215-220)
 
-```javascript
-const queries = [
+```typescript
+const queries: string[] = [
     "A store sells 15 items Monday at $8 each, 20 items Tuesday at $8 each, 
      10 items Wednesday at $8 each. What's the average items per day and total revenue?"
 ];
@@ -189,7 +194,7 @@ Action: Let me recalculate
 ## Debug Output
 
 The code includes PromptDebugger (lines 228-234):
-```javascript
+```typescript
 const promptDebugger = new PromptDebugger({
     outputDir: './logs',
     filename: 'react_calculator.txt',
@@ -202,37 +207,49 @@ Saves complete prompt history to logs for debugging.
 
 ## Expected Output
 
+With `gpt-oss-20b`, a run looks like this (representative):
+
 ```
-========================================================
-USER QUESTION: [Problem statement]
-========================================================
+======================================================================
+USER QUESTION: A store sells 15 items on Monday at $8 each, ...
+======================================================================
 
 --- Iteration 1 ---
-Thought: First I need to multiply 15 by 8
-Action: multiply(15, 8)
 
-   🔧 TOOL CALLED: multiply(15, 8)
-   📊 RESULT: 120
+   🔧 TOOL CALLED: add(15, 20)
+   📊 RESULT: 35
 
-Observation: 120
+   🔧 TOOL CALLED: add(35, 10)
+   📊 RESULT: 45
+
+   🔧 TOOL CALLED: divide(45, 3)
+   📊 RESULT: 15
+
+   🔧 TOOL CALLED: multiply(45, 8)
+   📊 RESULT: 360
+
+   (No output generated this iteration)
 
 --- Iteration 2 ---
-Thought: Now I need to multiply 20 by 8
-Action: multiply(20, 8)
 
-   🔧 TOOL CALLED: multiply(20, 8)
-   📊 RESULT: 160
+   (No output generated this iteration)
 
-... continues ...
+--- Iteration 3 ---
+Answer: The average number of items sold per day is 15, and the total revenue is $360.
 
---- Iteration N ---
-Thought: I have all the information
-Answer: [Final answer]
-
-========================================================
+======================================================================
 FINAL ANSWER REACHED
-========================================================
+======================================================================
+
+RESULT: The average number of items sold per day is 15, and the total revenue is $360.
 ```
+
+Two things differ from the textbook Thought/Action/Observation trace:
+
+- **The reasoning is not printed.** gpt-oss keeps its thinking in a separate channel, so `Thought:` lines don't show up in the streamed text. What you see is the tool calls.
+- **Several tool calls can happen inside one `session.prompt`.** node-llama-cpp runs the function-calling loop itself, so one iteration may contain all the steps, and the visible `Answer:` line can arrive one or two "Continue" nudges later. That is why the loop allows a few iterations.
+
+The correct result is 15 items per day on average and $360 total revenue.
 
 ## Why This Matters
 

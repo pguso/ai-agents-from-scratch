@@ -1,11 +1,11 @@
-# Code Explanation: intro.js
+# Code Explanation: intro.ts
 
 This file demonstrates the most basic interaction with a local LLM (Large Language Model) using node-llama-cpp.
 
 ## Step-by-Step Code Breakdown
 
 ### 1. Import Required Modules
-```javascript
+```typescript
 import {
     getLlama,
     LlamaChatSession,
@@ -18,7 +18,7 @@ import path from "path";
 - **fileURLToPath** and **path**: Standard Node.js modules for handling file paths
 
 ### 2. Set Up Directory Path
-```javascript
+```typescript
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 ```
 - Since ES modules don't have `__dirname` by default, we create it manually
@@ -26,7 +26,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 - Needed to locate the model file relative to this script
 
 ### 3. Initialize Llama Runtime
-```javascript
+```typescript
 const llama = await getLlama();
 ```
 - Creates the main llama.cpp instance
@@ -34,7 +34,7 @@ const llama = await getLlama();
 - Must be done before loading any models
 
 ### 4. Load the Model
-```javascript
+```typescript
 const model = await llama.loadModel({
     modelPath: path.join(
         __dirname,
@@ -50,7 +50,7 @@ const model = await llama.loadModel({
 - Loading the model into memory takes a few seconds
 
 ### 5. Create a Context
-```javascript
+```typescript
 const context = await model.createContext();
 ```
 - A **context** represents the model's working memory
@@ -59,7 +59,7 @@ const context = await model.createContext();
 - All prompts and responses are stored in this context
 
 ### 6. Create a Chat Session
-```javascript
+```typescript
 const session = new LlamaChatSession({
     contextSequence: context.getSequence(),
 });
@@ -69,14 +69,14 @@ const session = new LlamaChatSession({
 - Automatically handles prompt formatting and response parsing
 
 ### 7. Define the Prompt
-```javascript
+```typescript
 const prompt = `do you know node-llama-cpp`;
 ```
 - Simple question to test if the model knows about the library we're using
 - This will be sent to the model for processing
 
 ### 8. Send Prompt and Get Response
-```javascript
+```typescript
 const a1 = await session.prompt(prompt);
 console.log("AI: " + a1);
 ```
@@ -85,7 +85,7 @@ console.log("AI: " + a1);
 - We log the response to the console with "AI:" prefix
 
 ### 9. Clean Up Resources
-```javascript
+```typescript
 session.dispose()
 context.dispose()
 model.dispose()

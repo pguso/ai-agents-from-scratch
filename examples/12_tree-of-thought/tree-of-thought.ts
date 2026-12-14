@@ -2,14 +2,15 @@
  * Example 12: Tree of Thought (ToT) - Motivation analysis
  *
  * Run:
- *   node examples/12_tree-of-thought/tree-of-thought.js
+ *   npx tsx examples/12_tree-of-thought/tree-of-thought.ts
  */
 
 import { getLlama, LlamaChatSession } from "node-llama-cpp";
+import type { GbnfJsonObjectSchema } from "node-llama-cpp";
 import { fileURLToPath } from "url";
 import path from "path";
-import { JsonParser } from "../../helper/json-parser.js";
-import { writeToTMotivationVisualization } from "../../helper/visualization-writers.js";
+import { JsonParser } from "../../helper/json-parser.ts";
+import { writeToTMotivationVisualization } from "../../helper/visualization-writers.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const debug = false;
@@ -24,11 +25,70 @@ const HYPOTHESIS_TYPES = [
 const BEHAVIOR_INPUT =
     "A 34-year-old woman resigns from a secure office job, withdraws from friends, and starts taking long solo walks daily without explaining why.";
 
+/** One hypothesis as the LLM develops it (matches hypothesisSchema). */
+interface Hypothesis {
+    name: string;
+    argument: string;
+    signals: string[];
+    counter_evidence: string[];
+}
+
+/** The LLM's score for one hypothesis (matches scoreSchema). */
+interface ScoreResult {
+    explanatory_power: number;
+    plausibility: number;
+    falsifiability: number;
+    reasoning: string;
+    blind_spot: string;
+}
+
+/** The LLM's strict ranking of all hypotheses, 1-based (matches rankingSchema). */
+interface RankingResult {
+    ranking: number[];
+    rationale: string;
+}
+
+/** The final case analysis written from the winner only (matches analysisSchema). */
+interface AnalysisResult {
+    summary: string;
+    psychological_background: string;
+    recommendation: string;
+    open_questions: string[];
+}
+
+/** A hypothesis together with its score - the unit that gets pruned. */
+interface ScoredHypothesis {
+    hypothesis: Hypothesis;
+    score: number;
+    /** The formula score before calibration; set once rerankHypotheses() has run. */
+    rawScore?: number;
+    reasoning: string;
+    blindSpot: string;
+    details: {
+        explanatory_power: number;
+        plausibility: number;
+        falsifiability: number;
+    };
+}
+
+interface PruneResult {
+    winner: ScoredHypothesis;
+    discarded: ScoredHypothesis[];
+    sorted: ScoredHypothesis[];
+}
+
+interface ToTResult {
+    behavior: string;
+    winner: ScoredHypothesis;
+    discarded: ScoredHypothesis[];
+    analysis: AnalysisResult;
+}
+
 const systemPrompt = `You are a careful psychology analysis assistant.
 You always return valid JSON only, matching the provided schema.
 No markdown, no code fences, no text outside JSON.`;
 
-const hypothesisSchema = {
+const hypothesisSchema: GbnfJsonObjectSchema = {
     type: "object",
     properties: {
         name: { type: "string" },
@@ -39,20 +99,19 @@ const hypothesisSchema = {
     required: ["name", "argument", "signals", "counter_evidence"]
 };
 
-const scoreSchema = {
+const scoreSchema: GbnfJsonObjectSchema = {
     type: "object",
     properties: {
         explanatory_power: { type: "number" },
         plausibility: { type: "number" },
         falsifiability: { type: "number" },
-        total: { type: "number" },
         reasoning: { type: "string" },
         blind_spot: { type: "string" }
     },
-    required: ["explanatory_power", "plausibility", "falsifiability", "total", "reasoning", "blind_spot"]
+    required: ["explanatory_power", "plausibility", "falsifiability", "reasoning", "blind_spot"]
 };
 
-const rankingSchema = {
+const rankingSchema: GbnfJsonObjectSchema = {
     type: "object",
     properties: {
         ranking: {
@@ -66,7 +125,7 @@ const rankingSchema = {
     required: ["ranking", "rationale"]
 };
 
-const analysisSchema = {
+const analysisSchema: GbnfJsonObjectSchema = {
     type: "object",
     properties: {
         summary: { type: "string" },
@@ -87,7 +146,7 @@ const session = new LlamaChatSession({
     systemPrompt
 });
 
-async function promptJson(schema, userText) {
+async function promptJson<T>(schema: GbnfJsonObjectSchema, userText: string): Promise<T> {
     session.resetChatHistory();
     const grammar = await llama.createGrammarForJsonSchema(schema);
     const raw = await session.prompt(userText, {
@@ -95,11 +154,11 @@ async function promptJson(schema, userText) {
         maxTokens: 1200,
         temperature: 0.2
     });
-    return JsonParser.parse(raw, { debug, expectObject: true, repairAttempts: true });
+    return JsonParser.parse<T>(raw, { debug, expectObject: true, repairAttempts: true });
 }
 
-async function developHypothesis(behavior, hypothesisType) {
-    return promptJson(
+async function developHypothesis(behavior: string, hypothesisType: string): Promise<Hypothesis> {
+    return promptJson<Hypothesis>(
         hypothesisSchema,
         `You are an experienced psychologist. Analyze this behavior strictly through one lens:
 "${hypothesisType}".
@@ -120,8 +179,8 @@ Return JSON:
     );
 }
 
-async function scoreHypothesis(behavior, hypothesis) {
-    const scored = await promptJson(
+async function scoreHypothesis(behavior: string, hypothesis: Hypothesis): Promise<ScoredHypothesis> {
+    const scored = await promptJson<ScoreResult>(
         scoreSchema,
         `You are a critical psychologist. Score this hypothesis.
 
@@ -138,25 +197,28 @@ Scoring criteria:
 - explanatory_power (1-10): how much behavior this explains
 - plausibility (1-10): how psychologically grounded it is
 - falsifiability (1-10): how testable/challengeable it is
-Use decimal scores (one decimal place) for all criteria and total.
-Compute total with this formula:
-total = 0.45 * explanatory_power + 0.35 * plausibility + 0.20 * falsifiability
-Use score variety where justified. Avoid giving identical totals unless two hypotheses are truly indistinguishable.
+Use decimal scores (one decimal place).
+Judge this hypothesis on its own merits - do not reuse numbers from an example.
 
 Return JSON:
 {
-  "explanatory_power": 7.4,
-  "plausibility": 8.1,
-  "falsifiability": 6.5,
-  "total": 7.0,
+  "explanatory_power": <your score 1-10>,
+  "plausibility": <your score 1-10>,
+  "falsifiability": <your score 1-10>,
   "reasoning": "why this score",
   "blind_spot": "what this hypothesis fundamentally cannot explain"
 }`
     );
 
+    // The weighted total is computed in code - arithmetic is not the LLM's job
+    const total =
+        0.45 * Number(scored.explanatory_power) +
+        0.35 * Number(scored.plausibility) +
+        0.20 * Number(scored.falsifiability);
+
     return {
         hypothesis,
-        score: Number(scored.total),
+        score: Number(total.toFixed(1)),
         reasoning: scored.reasoning,
         blindSpot: scored.blind_spot,
         details: {
@@ -167,12 +229,12 @@ Return JSON:
     };
 }
 
-function pruneHypotheses(scoredHypotheses) {
+function pruneHypotheses(scoredHypotheses: ScoredHypothesis[]): PruneResult {
     const sorted = [...scoredHypotheses].sort((a, b) => b.score - a.score);
     return { winner: sorted[0], discarded: sorted.slice(1), sorted };
 }
 
-async function rerankHypotheses(behavior, scoredHypotheses) {
+async function rerankHypotheses(behavior: string, scoredHypotheses: ScoredHypothesis[]): Promise<ScoredHypothesis[]> {
     const indexed = scoredHypotheses.map((s, i) => ({
         idx: i,
         name: s.hypothesis.name,
@@ -183,7 +245,7 @@ async function rerankHypotheses(behavior, scoredHypotheses) {
         .map((x) => `#${x.idx + 1}: ${x.name}\nscore=${x.score}\nargument=${x.argument}`)
         .join("\n\n");
 
-    const ranked = await promptJson(
+    const ranked = await promptJson<RankingResult>(
         rankingSchema,
         `Rank these hypotheses from strongest to weakest.
 You must return a strict ranking with no ties.
@@ -196,27 +258,31 @@ ${payload}
 
 Return JSON:
 {
-  "ranking": [2, 1, 4, 3],
+  "ranking": [<id of the strongest>, ..., <id of the weakest>],
   "rationale": "short reason"
 }`
     );
 
-    const order = Array.isArray(ranked.ranking) ? ranked.ranking : [];
-    const valid = order.length === scoredHypotheses.length && new Set(order).size === scoredHypotheses.length;
+    // A valid ranking names every hypothesis id (1..n) exactly once
+    const order = Array.isArray(ranked.ranking) ? ranked.ranking.map(Number) : [];
+    const n = scoredHypotheses.length;
+    const valid =
+        order.length === n &&
+        new Set(order).size === n &&
+        order.every((id) => Number.isInteger(id) && id >= 1 && id <= n);
     if (!valid) return scoredHypotheses;
 
     const base = 8.8;
     const step = 0.7;
-    const adjusted = [...scoredHypotheses];
-    order.forEach((rankedId, pos) => {
-        const idx = Number(rankedId) - 1;
-        if (idx >= 0 && idx < adjusted.length) adjusted[idx].score = Number((base - pos * step).toFixed(1));
+    // Build new objects so the raw formula scores stay intact for comparison
+    return scoredHypotheses.map((s, idx) => {
+        const pos = order.indexOf(idx + 1);
+        return { ...s, rawScore: s.score, score: Number((base - pos * step).toFixed(1)) };
     });
-    return adjusted;
 }
 
-async function createConclusion(behavior, winner) {
-    return promptJson(
+async function createConclusion(behavior: string, winner: ScoredHypothesis): Promise<AnalysisResult> {
+    return promptJson<AnalysisResult>(
         analysisSchema,
         `You are an experienced psychologist writing a case analysis.
 Base this analysis only on the strongest hypothesis.
@@ -244,12 +310,12 @@ Return JSON:
 }
 
 
-async function runTreeOfThoughtMotivationAnalysis(behavior) {
+async function runTreeOfThoughtMotivationAnalysis(behavior: string): Promise<ToTResult> {
     console.log("\nTree of Thought: Motivation analysis of a person");
     console.log(`Behavior: "${behavior}"\n`);
 
     console.log("Phase 1: Branch - develop 4 competing hypotheses");
-    const hypotheses = [];
+    const hypotheses: Hypothesis[] = [];
     for (const type of HYPOTHESIS_TYPES) {
         process.stdout.write(`  Developing "${type.split("(")[0].trim()}" ... `);
         const h = await developHypothesis(behavior, type);
@@ -260,7 +326,7 @@ async function runTreeOfThoughtMotivationAnalysis(behavior) {
     }
 
     console.log("\nPhase 2: Score - evaluate each hypothesis independently");
-    const scored = [];
+    const scored: ScoredHypothesis[] = [];
     for (const h of hypotheses) {
         process.stdout.write(`  Scoring "${h.name.split("(")[0].trim()}" ... `);
         const s = await scoreHypothesis(behavior, h);
@@ -273,7 +339,8 @@ async function runTreeOfThoughtMotivationAnalysis(behavior) {
     [...scored]
         .sort((a, b) => b.score - a.score)
         .forEach((s) => {
-            console.log(`    - ${s.hypothesis.name.split("(")[0].trim()}: ${s.score}/10`);
+            const raw = s.rawScore !== undefined ? ` (raw ${s.rawScore})` : "";
+            console.log(`    - ${s.hypothesis.name.split("(")[0].trim()}: ${s.score}/10${raw}`);
             console.log(
                 `      criteria: explanatory_power=${s.details.explanatory_power.toFixed(1)} | plausibility=${s.details.plausibility.toFixed(1)} | falsifiability=${s.details.falsifiability.toFixed(1)}`
             );

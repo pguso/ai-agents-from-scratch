@@ -186,7 +186,7 @@ LLM: "14" or "16" (off by one)
 
 **2. Arithmetic Mistakes:**
 ```
-Problem: "13 adults × 1.5 + 3 kids × 0.5"
+Problem: "11 adults × 1.5 + 3 kids × 0.5"
 LLM: May get intermediate steps wrong
 ```
 
@@ -335,12 +335,12 @@ Output: Solution
 ```
                   Reasoning  Tools  Memory  Multi-turn
                   ─────────  ─────  ──────  ──────────
-intro.js              ✗        ✗      ✗        ✗
-translation.js        ~        ✗      ✗        ✗
-think.js (here)       ✓        ✗      ✗        ✗
-simple-agent.js       ✓        ✓      ✗        ~
-memory-agent.js       ✓        ✓      ✓        ✓
-react-agent.js        ✓✓       ✓      ~        ✓
+intro.ts              ✗        ✗      ✗        ✗
+translation.ts        ~        ✗      ✗        ✗
+think.ts (here)       ✓        ✗      ✗        ✗
+simple-agent.ts       ✓        ✓      ✗        ~
+memory-agent.ts       ✓        ✓      ✓        ✓
+react-agent.ts        ✓✓       ✓      ~        ✓
 ```
 
 Legend:

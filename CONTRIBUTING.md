@@ -32,7 +32,7 @@ Found something broken? Open an issue with:
 Want to add a new agent pattern? Great! Please:
 1. **Open an issue first** - let's discuss if it fits
 2. Follow the existing structure:
-- `pattern-name/pattern-name.js` - Working code
+- `pattern-name/pattern-name.ts` - Working code
 - `pattern-name/CODE.md` - Detailed code walkthrough
 - `pattern-name/CONCEPT.md` - Why it matters, use cases
 3. Keep it simple and well-commented
@@ -68,6 +68,7 @@ Want to add a new agent pattern? Great! Please:
 - Use clear, descriptive variable names
 - Add comments explaining *why*, not just *what*
 - Follow existing code style (no linter, just match the patterns)
+- Write TypeScript with real types (no `any`); `npm run typecheck` must pass
 - Keep examples self-contained (one file when possible)
 - Test with Qwen or Llama models before submitting
 
@@ -82,7 +83,7 @@ Want to add a new agent pattern? Great! Please:
 ## Example Structure
 ```
 new-pattern/
-├── new-pattern.js # The working code
+├── new-pattern.ts # The working code
 ├── CODE.md # Line-by-line walkthrough
 └── CONCEPT.md # High-level explanation
 ```

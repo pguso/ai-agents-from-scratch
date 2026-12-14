@@ -1,11 +1,11 @@
-# Code Explanation: batch.js
+# Code Explanation: batch.ts
 
 This file demonstrates **parallel execution** of multiple LLM prompts using separate context sequences, enabling concurrent processing for better performance.
 
 ## Step-by-Step Code Breakdown
 
 ### 1. Import and Setup (Lines 1-10)
-```javascript
+```typescript
 import {getLlama, LlamaChatSession} from "node-llama-cpp";
 import path from "path";
 import {fileURLToPath} from "url";
@@ -23,7 +23,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 - Useful for multi-agent systems that need to handle many requests
 
 ### 2. Model Path Configuration (Lines 11-16)
-```javascript
+```typescript
 const modelPath = path.join(
     __dirname,
     "../",
@@ -36,7 +36,7 @@ const modelPath = path.join(
 - Model is loaded once and shared between sequences
 
 ### 3. Initialize Llama and Load Model (Lines 18-19)
-```javascript
+```typescript
 const llama = await getLlama();
 const model = await llama.loadModel({modelPath});
 ```
@@ -45,7 +45,7 @@ const model = await llama.loadModel({modelPath});
 - Will be used by multiple sequences simultaneously
 
 ### 4. Create Context with Multiple Sequences (Lines 20-23)
-```javascript
+```typescript
 const context = await model.createContext({
     sequences: 2,
     batchSize: 1024 // The number of tokens that can be processed at once by the GPU.
@@ -77,7 +77,7 @@ Total Time: T1 + T2              Total Time: max(T1, T2)
 ```
 
 ### 5. Get Individual Sequences (Lines 25-26)
-```javascript
+```typescript
 const sequence1 = context.getSequence();
 const sequence2 = context.getSequence();
 ```
@@ -86,7 +86,7 @@ const sequence2 = context.getSequence();
 - They can be used independently for different conversations
 
 ### 6. Create Separate Sessions (Lines 28-33)
-```javascript
+```typescript
 const session1 = new LlamaChatSession({
     contextSequence: sequence1
 });
@@ -100,7 +100,7 @@ const session2 = new LlamaChatSession({
 - No system prompts in this example (could be added)
 
 ### 7. Define Questions (Lines 35-36)
-```javascript
+```typescript
 const q1 = "Hi there, how are you?";
 const q2 = "How much is 6+6?";
 ```
@@ -109,7 +109,7 @@ const q2 = "How much is 6+6?";
 - Different types: conversational vs. computational
 
 ### 8. Parallel Execution with Promise.all (Lines 38-44)
-```javascript
+```typescript
 const [
     a1,
     a2
@@ -130,7 +130,7 @@ const [
 **Key benefit**: Both prompts are processed at the same time, not one after another!
 
 ### 9. Display Results (Lines 46-50)
-```javascript
+```typescript
 console.log("User: " + q1);
 console.log("AI: " + a1);
 
@@ -144,14 +144,14 @@ console.log("AI: " + a2);
 
 ### 1. Parallel Processing
 Instead of:
-```javascript
+```typescript
 // Sequential (slow)
 const a1 = await session1.prompt(q1);  // Wait
 const a2 = await session2.prompt(q2);  // Wait again
 ```
 
 We use:
-```javascript
+```typescript
 // Parallel (fast)
 const [a1, a2] = await Promise.all([
     session1.prompt(q1),
@@ -198,7 +198,7 @@ Total: ~2 seconds      └─ simultaneously
 ## Use Cases
 
 ### 1. Multi-User Applications
-```javascript
+```typescript
 // Handle multiple users simultaneously
 const [user1Response, user2Response, user3Response] = await Promise.all([
     session1.prompt(user1Query),
@@ -208,7 +208,7 @@ const [user1Response, user2Response, user3Response] = await Promise.all([
 ```
 
 ### 2. Multi-Agent Systems
-```javascript
+```typescript
 // Multiple agents working on different tasks
 const [
     plannerResponse,
@@ -222,7 +222,7 @@ const [
 ```
 
 ### 3. Benchmarking
-```javascript
+```typescript
 // Test multiple prompts for evaluation
 const results = await Promise.all(
     testPrompts.map(prompt => session.prompt(prompt))
@@ -230,7 +230,7 @@ const results = await Promise.all(
 ```
 
 ### 4. A/B Testing
-```javascript
+```typescript
 // Test different system prompts
 const [responseA, responseB] = await Promise.all([
     sessionWithPromptA.prompt(query),

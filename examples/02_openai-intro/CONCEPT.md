@@ -64,7 +64,7 @@ Every message has a `role` that determines its purpose:
 
 ### 1. System Messages
 
-```javascript
+```typescript
 { role: 'system', content: 'You are a helpful Python tutor.' }
 ```
 
@@ -76,7 +76,7 @@ Every message has a `role` that determines its purpose:
 - Sets constraints and guidelines
 
 **Examples:**
-```javascript
+```typescript
 // Specialist agent
 "You are an expert SQL database administrator."
 
@@ -98,7 +98,7 @@ Every message has a `role` that determines its purpose:
 
 ### 2. User Messages
 
-```javascript
+```typescript
 { role: 'user', content: 'How do I use async/await?' }
 ```
 
@@ -111,7 +111,7 @@ Every message has a `role` that determines its purpose:
 
 ### 3. Assistant Messages
 
-```javascript
+```typescript
 { role: 'assistant', content: 'Async/await is a way to handle promises...' }
 ```
 
@@ -124,7 +124,7 @@ Every message has a `role` that determines its purpose:
 
 ### Conversation Flow Example
 
-```javascript
+```typescript
 [
   { role: 'system', content: 'You are a math tutor.' },
   
@@ -165,8 +165,8 @@ Response 2: "I don't know your name."  ← No memory!
 
 **You must send the full conversation history:**
 
-```javascript
-const messages = [];
+```typescript
+const messages: ChatCompletionMessageParam[] = [];
 
 // First turn
 messages.push({ role: 'user', content: 'My name is Alice' });
@@ -198,7 +198,7 @@ const response2 = await client.chat.completions.create({
 - ❌ Context window limits eventually hit
 
 **Real-world solutions:**
-```javascript
+```typescript
 // Trim old messages when too long
 if (messages.length > 20) {
     messages = [messages[0], ...messages.slice(-10)];  // Keep system + last 10
@@ -260,7 +260,7 @@ Flatten probabilities, allow unlikely choices
 - Translation
 
 Example:
-```javascript
+```typescript
 // Extract JSON from text - needs consistency
 temperature: 0.1
 ```
@@ -272,7 +272,7 @@ temperature: 0.1
 - Educational content
 
 Example:
-```javascript
+```typescript
 // Friendly chatbot
 temperature: 0.7
 ```
@@ -284,7 +284,7 @@ temperature: 0.7
 - Generating variations
 
 Example:
-```javascript
+```typescript
 // Generate 10 different marketing taglines
 temperature: 1.3
 ```
@@ -388,18 +388,18 @@ More tokens = longer processing time and higher cost
 ### Managing Token Usage
 
 **Monitor usage:**
-```javascript
-console.log(response.usage.total_tokens);
+```typescript
+console.log(response.usage?.total_tokens);
 // Track cumulative usage for budgeting
 ```
 
 **Limit response length:**
-```javascript
+```typescript
 max_tokens: 150  // Cap the response
 ```
 
 **Trim conversation history:**
-```javascript
+```typescript
 // Keep only recent messages
 if (messages.length > 20) {
     messages = messages.slice(-20);
@@ -407,7 +407,7 @@ if (messages.length > 20) {
 ```
 
 **Estimate before sending:**
-```javascript
+```typescript
 import { encode } from 'gpt-tokenizer';
 
 const text = "Your message here";
@@ -523,13 +523,13 @@ Error: The server had an error processing your request
 ### Best Practices
 
 **1. Always use try-catch:**
-```javascript
+```typescript
 try {
     const response = await client.chat.completions.create({...});
 } catch (error) {
-    if (error.status === 429) {
+    if (error instanceof OpenAI.APIError && error.status === 429) {
         // Implement backoff and retry
-    } else if (error.status === 500) {
+    } else if (error instanceof OpenAI.APIError && error.status === 500) {
         // Retry with exponential backoff
     } else {
         // Log and handle appropriately
@@ -538,8 +538,8 @@ try {
 ```
 
 **2. Implement retry logic:**
-```javascript
-async function retryWithBackoff(fn, maxRetries = 3) {
+```typescript
+async function retryWithBackoff<T>(fn: () => Promise<T>, maxRetries: number = 3): Promise<T | undefined> {
     for (let i = 0; i < maxRetries; i++) {
         try {
             return await fn();
@@ -552,9 +552,9 @@ async function retryWithBackoff(fn, maxRetries = 3) {
 ```
 
 **3. Monitor token usage:**
-```javascript
+```typescript
 let totalTokens = 0;
-totalTokens += response.usage.total_tokens;
+totalTokens += response.usage?.total_tokens ?? 0;
 
 if (totalTokens > MONTHLY_BUDGET_TOKENS) {
     throw new Error('Monthly token budget exceeded');
@@ -569,7 +569,7 @@ if (totalTokens > MONTHLY_BUDGET_TOKENS) {
 
 **Use case:** One-off queries, simple automation
 
-```javascript
+```typescript
 const response = await client.chat.completions.create({
     model: 'gpt-4o',
     messages: [{ role: 'user', content: query }]
@@ -583,15 +583,17 @@ const response = await client.chat.completions.create({
 
 **Use case:** Chat applications, tutoring, customer support
 
-```javascript
+```typescript
 class Conversation {
+    messages: ChatCompletionMessageParam[];
+
     constructor() {
         this.messages = [
             { role: 'system', content: 'Your behavior' }
         ];
     }
     
-    async ask(userMessage) {
+    async ask(userMessage: string): Promise<string | null> {
         this.messages.push({ role: 'user', content: userMessage });
         
         const response = await client.chat.completions.create({
@@ -612,9 +614,9 @@ class Conversation {
 
 **Use case:** Domain-specific applications
 
-```javascript
+```typescript
 class PythonTutor {
-    async help(question) {
+    async help(question: string) {
         return await client.chat.completions.create({
             model: 'gpt-4o',
             messages: [
@@ -658,8 +660,8 @@ Complex tasks → OpenAI API (powerful, accurate)
 ```
 
 **Example workflow:**
-```javascript
-async function processQuery(query) {
+```typescript
+async function processQuery(query: string) {
     const complexity = await assessComplexity(query);
     
     if (complexity < 0.5) {
@@ -688,8 +690,8 @@ Sensitive data → Local LLM (private, secure)
 ```
 
 **Example:**
-```javascript
-async function handleRequest(data, containsSensitiveInfo) {
+```typescript
+async function handleRequest(data: string, containsSensitiveInfo: boolean) {
     if (containsSensitiveInfo) {
         // Process locally - data never leaves your infrastructure
         return await localLLM.generate(data, { 
@@ -721,9 +723,9 @@ Agent 3 (Local): Action executor
 ```
 
 **Example:**
-```javascript
+```typescript
 class MultiModelAgent {
-    async process(input) {
+    async process(input: string) {
         // Step 1: Local model classifies intent (fast, cheap)
         const intent = await localLLM.classify(input);
         
@@ -757,12 +759,12 @@ Production → Local LLM (cost-effective, private)
 ```
 
 **Workflow:**
-```javascript
+```typescript
 const MODEL_PROVIDER = process.env.NODE_ENV === 'production' 
     ? 'local' 
     : 'openai';
 
-async function generateResponse(prompt) {
+async function generateResponse(prompt: string) {
     if (MODEL_PROVIDER === 'local') {
         return await localLLM.generate(prompt);
     } else {
@@ -793,8 +795,8 @@ Query → [Local Model, OpenAI, Another API]
 ```
 
 **Example:**
-```javascript
-async function ensembleGenerate(prompt) {
+```typescript
+async function ensembleGenerate(prompt: string) {
     // Get responses from multiple sources
     const [local, openai, backup] = await Promise.allSettled([
         localLLM.generate(prompt),
@@ -874,7 +876,7 @@ Is it high volume?
 
 Advanced systems will automatically choose models based on real-time factors:
 
-```javascript
+```typescript
 class IntelligentModelSelector {
     async selectModel(query, context) {
         const factors = {

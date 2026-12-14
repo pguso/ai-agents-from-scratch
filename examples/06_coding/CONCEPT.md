@@ -388,7 +388,7 @@ onTextChunk: (chunk) => {
 ## Comparison
 
 ```
-Feature           intro.js    coding.js (this)
+Feature           intro.ts    coding.ts (this)
 ────────────────  ─────────   ─────────────────
 Streaming         ✗           ✓
 Token limit       ✗           ✓ (2000)
