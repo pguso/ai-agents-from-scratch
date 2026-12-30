@@ -26,7 +26,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 ```typescript
 const modelPath = path.join(
     __dirname,
-    "../",
+    "..", "..",
     "models",
     "DeepSeek-R1-0528-Qwen3-8B-Q6_K.gguf"
 )
