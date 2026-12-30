@@ -24,15 +24,14 @@ const llama = await getLlama();
 const model = await llama.loadModel({
     modelPath: path.join(
         __dirname,
-        "../",
+        "..", "..",
         "models",
-        "Qwen3-1.7B-Q6_K.gguf"
+        "Qwen3-1.7B-Q8_0.gguf"
     )
 });
 ```
-- Uses **Qwen3-1.7B-Q6_K**: A 1.7B parameter model with 6-bit quantization
+- Uses **Qwen3-1.7B-Q8_0**: A 1.7B parameter model with 8-bit quantization
 - Smaller than the translation example (1.7B vs 8B parameters)
-- Q6_K quantization provides a balance between size and quality
 
 ### 3. Define the System Prompt (Lines 19-24)
 ```typescript
